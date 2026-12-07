@@ -18,9 +18,9 @@ pipeline {
 
         // ---------------- 被测通道 ----------------
         string(name: 'CHANNEL', defaultValue: 'dc_kimi-k3.1', description: '通道键（config/channels.yaml 中预置的九章云极通道；如需测其他通道请先在配置文件中添加）')
-        string(name: 'BASE_URL', defaultValue: '', description: '可选覆盖：API 根地址（留空=使用 config/channels.yaml 预置；填写后自动生成构建级通道文件，不改仓库配置）')
+        string(name: 'BASE_URL', defaultValue: 'http://10.220.75.84:19090', description: 'API 根地址（默认=预置通道地址；修改即覆盖，经构建级通道文件生效）')
         password(name: 'API_KEY', defaultValue: '', description: '必填：API Key（仓库 config/channels.yaml 不含密钥，每次构建传入；经构建级通道文件生效，不入 git/归档）')
-        string(name: 'MODEL_ID', defaultValue: '', description: '可选覆盖：模型名（留空=使用预置通道模型）')
+        string(name: 'MODEL_ID', defaultValue: 'kimi-k3.1', description: '模型名（默认=预置通道模型 kimi-k3.1；修改即覆盖）')
 
         // ---------------- 通用 ----------------
         string(name: 'TESTER', defaultValue: 'liwt', description: '测试人员名称（用于构建目录分层与邮件展示）')
@@ -52,8 +52,8 @@ pipeline {
                     println("套件3 缓存TTL短时测试:    ${params.RUN_CACHE_TTL}")
                     println("套件3扩展 真实TTL验证:    ${params.RUN_TTL_LIFETIME}（档位: ${params.TTL_LIFETIME_TTLS}）")
                     println("通道:                     ${params.CHANNEL}")
-                    println("被测地址覆盖:             ${params.BASE_URL ? params.BASE_URL : '(使用 config/channels.yaml 预置)'}")
-                    println("模型覆盖:                 ${params.MODEL_ID ? params.MODEL_ID : '(使用预置通道模型)'}")
+                    println("被测地址:                 ${params.BASE_URL ?: '(使用 config/channels.yaml 预置)'}")
+                    println("模型:                     ${params.MODEL_ID ?: '(使用预置通道模型)'}")
                     println("API Key:                  ${params.API_KEY ? '(已填写，经构建级通道文件生效)' : '(未填写 — 仓库配置不含密钥，预检将失败)'}")
                     println("测试人员:                 ${params.TESTER}")
                     println("服务描述:                 ${params.DESCRIPTION ?: '(无)'}")
@@ -327,6 +327,28 @@ if ssh -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} "[ -d ${params.
     ssh -o StrictHostKeyChecking=no ${REMOTE_USER}@${REMOTE_HOST} "rm -f /tmp/shenkong_${BUILD_NUMBER}.tar.gz"
     echo "=== 拉取结果 ==="
     ls -la ./reports/${BUILD_NUMBER}/
+    # 邮件附件 ASCII 暂存（规避 email-ext 插件中文附件名编码 bug：客户端显示 =UTF-8Q... 字面量无法解码）
+    mkdir -p ./reports/${BUILD_NUMBER}/_attachments
+    n=0
+    find "./reports/${BUILD_NUMBER}" -name '*.html' -not -path '*/_attachments/*' -print | while IFS= read -r f; do
+        n=\$((n+1))
+        case "\$f" in
+            *'Kimi Model Capability Tests'*) base='kimi_k3_1_capability_report' ;;
+            *'Protocol Compatibility and Cache Tests'*) base='protocol_cache_tests_report' ;;
+            *'Cache TTL Tests'*) base='cache_ttl_tests_report' ;;
+            *) base="report_\${n}" ;;
+        esac
+        k=1
+        target="./reports/${BUILD_NUMBER}/_attachments/\${base}.html"
+        while [ -e "\$target" ]; do
+            k=\$((k+1))
+            target="./reports/${BUILD_NUMBER}/_attachments/\${base}_\${k}.html"
+        done
+        cp "\$f" "\$target"
+        echo "附件暂存: \$target"
+    done
+    echo "=== 邮件附件（ASCII 命名，规避中文附件名乱码）==="
+    ls -la ./reports/${BUILD_NUMBER}/_attachments/
 else
     echo "警告: 远程输出目录 ${params.WORK_DIR}/${BUILD_OUTPUT_DIR} 不存在，跳过报告拉取"
 fi
@@ -434,19 +456,19 @@ ${gitSyncFailed ? "<div style='background-color: #ff9800; color: white; padding:
     <tr><th>构建状态</th><td>${currentBuild.currentResult}</td></tr>
 </table>
 ${suiteRowsHtml}
-<p>本次构建生成的<strong>原生测试报告（HTML）已作为邮件附件</strong>发送（勾选几项套件即附几份）；完整证据（.md / .jsonl / summary.json）已归档至 Jenkins 构建页 Artifacts。</p>
+<p>本次构建生成的<strong>原生测试报告（HTML）已作为邮件附件</strong>发送（勾选几项套件即附几份）。附件文件名使用 ASCII 命名以规避部分邮件客户端中文附件名乱码，对应关系：<code>kimi_k3_1_capability_report</code> = K3.1 专项能力测试、<code>protocol_cache_tests_report</code> = 协议兼容与缓存测试、<code>cache_ttl_tests_report</code> = 缓存 TTL 测试（多份时追加 _2/_3 序号）。完整证据（.md / .jsonl / summary.json）已归档至 Jenkins 构建页 Artifacts。</p>
 <p>Jenkins 构建地址: <a href="${env.BUILD_URL}">${env.BUILD_URL}</a></p>
 <div class="email-footer">此邮件由 Jenkins 自动发送，请勿回复。</div>
 </body>
 </html>"""
 
-                        // 原生 HTML 报告作为附件（每套件 run 目录下一份；attachmentsPattern 支持通配，无需 fileExists 守卫）
+                        // 原生 HTML 报告作为附件（拉取阶段已按套件复制为 ASCII 文件名，规避 email-ext 中文附件名编码 bug）
                         emailext(
                             subject: "[深空数能K3.1测试] ${params.CHANNEL} - 构建 #${BUILD_NUMBER} - ${resultLabel}",
                             body: emailBody,
                             to: "${params.RECIPIENTS}",
                             mimeType: 'text/html',
-                            attachmentsPattern: "reports/${BUILD_NUMBER}/**/*.html"
+                            attachmentsPattern: "reports/${BUILD_NUMBER}/_attachments/*.html"
                         )
                     }
                 }
@@ -470,7 +492,7 @@ ENDSSH"""
 
     post {
         always {
-            archiveArtifacts artifacts: "reports/${env.BUILD_NUMBER}/**", allowEmptyArchive: true, fingerprint: true
+            archiveArtifacts artifacts: "reports/${env.BUILD_NUMBER}/**", excludes: "reports/${env.BUILD_NUMBER}/_attachments/**", allowEmptyArchive: true, fingerprint: true
         }
         cleanup {
             cleanWs()

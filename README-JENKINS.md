@@ -83,7 +83,7 @@
 | `RUN_TTL_LIFETIME` + `TTL_LIFETIME_TTLS` | 不勾选 / `5m,1h` | 真实 TTL 等待验证（按需） |
 | `CHANNEL` | `dc_kimi-k3.1` | 预置的九章云极通道键 |
 | `API_KEY` | 空 | **必填**：API Key 不落仓库（`config/channels.yaml` 中为空），每次构建传入；经构建级通道文件（`BENCH_CHANNELS_FILE` 原生机制）生效，拉取报告时排除、不入 git/归档 |
-| `BASE_URL` / `MODEL_ID` | 空 | 可选覆盖：留空用 `config/channels.yaml` 预置；填写则与 `API_KEY` 一并合并进构建级通道文件 |
+| `BASE_URL` / `MODEL_ID` | `http://10.220.75.84:19090` / `kimi-k3.1` | API 根地址与模型名（默认=预置通道值；修改即覆盖，与 `API_KEY` 一并合并进构建级通道文件） |
 | `TESTER` | `liwt` | 测试人员（构建目录分层用） |
 | `DESCRIPTION` / `RECIPIENTS` | 空 / `liwt@zetyun.com` | 邮件展示与收件人 |
 | `WORK_DIR` | `/dingofs/data2/userdata/liwt/maas-image/kimi-shenkong-test` | 测试机仓库目录 |
@@ -94,8 +94,8 @@
 2. **环境检查**：清理本仓库残留进程 → `git pull`（失败不重试，按旧代码继续并记录）→ venv 依赖
 3. **预检（通道配置 · 离线自检 · 连通性）**：填写覆盖参数时生成构建级 `channels.yaml`（密钥仅存于本构建目录）→ 框架原生 `--self-check` 离线自检（经 `BENCH_CHANNELS_FILE` 读取构建级密钥）→ 按通道配置发最小 Chat 请求
 4. **逐套件执行**（独立 stage，单项失败置 UNSTABLE 但继续后续套件）
-5. **拉取报告**：tar（排除 `channels.yaml`）→ scp 回 Jenkins `reports/<构建号>/`
-6. **发送邮件**：正文 = 构建信息 + 套件结果汇总表；**附件 = 本次全部原生 HTML 报告**（勾三项即 3 份）
+5. **拉取报告**：tar（排除 `channels.yaml`）→ scp 回 Jenkins `reports/<构建号>/` → 按套件把 HTML 复制为 **ASCII 文件名**附件暂存目录 `_attachments/`
+6. **发送邮件**：正文 = 构建信息 + 套件结果汇总表 + 附件名对照说明；**附件 = 全部原生 HTML 报告**（ASCII 命名，规避 email-ext 中文附件名编码乱码；报告内容与原生完全一致）
 7. **清理旧构建** + `archiveArtifacts`（全量 md/jsonl/summary 证据归档）
 
 ---
