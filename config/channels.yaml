@@ -1,0 +1,68 @@
+# ==============================================================================
+# 被测通道配置文件 / Tested Channel Configuration (Kimi K3.1 Customer Package)
+# ==============================================================================
+# 用途 / Purpose:
+#   - 统一维护待测供应商通道，Kimi K3.1 专项能力测试、协议兼容与缓存测试、缓存 TTL 测试共用此文件。
+#   - Central channel registry shared by Kimi K3.1 Capability, Protocol Compatibility & Cache,
+#     and Cache TTL test suites.
+#
+# 字段说明 / Field Reference:
+#   channel_name   : 渠道显示名称 / Display name of the provider or channel
+#   base_url       : 服务根地址（如 https://api.example.com）/ Base API URL
+#   api_key        : API 密钥（无需 Bearer 前缀）/ API key (without Bearer prefix)
+#   api_key_env    : 可选：从环境变量读取密钥 / Optional env var name for API key
+#   model_id       : 调用接口时实际传入的 model 参数 / Actual model ID sent in API requests
+#   profile_model  : 协议与能力契约型号（声明按 kimi-k3.1-pro 规范判定）/ Declared API contract model
+#   vendor_profile : 厂商协议档位标识（kimi 对应显式 5m/1h TTL 与工具选择边界契约）/ Vendor protocol profile
+#   protocols      : 多协议（chat / messages / responses）地址与鉴权配置
+#                    Multi-protocol endpoint URLs and auth modes
+#   overrides      : 套件专属覆盖参数（按需填写）/ Per-suite parameter overrides
+# ==============================================================================
+
+# 配置文件结构版本号（内部格式校验用，请勿随意修改） / Config schema version (internal validation)
+schema_version: 2
+
+# 被测通道映射表（键名为 CLI --channel 通道标识） / Channel registry keyed by CLI --channel ID
+channels:
+  # 九章云极 Kimi K3.1 被测通道 / Alayanew (Jiuzhang) Kimi K3.1 channel
+  dc_kimi-k3.1:
+    # 渠道显示名称 / Provider display name
+    channel_name: 九章云极
+    # 服务根地址 / Service base URL
+    base_url: http://10.220.75.84:19090
+    # 接口访问密钥 / API key
+    # 密钥不落仓库：此处留空，由 Jenkins 构建参数 API_KEY 传入（经 BENCH_CHANNELS_FILE 构建级通道文件生效，不入 git/归档）。
+    # 本地运行（启动测试.bat）需临时填入密钥，或经 BENCH_CHANNELS_FILE 指定含密钥的通道文件。
+    api_key: ""
+    # 实际请求传入的模型 ID / Actual model ID sent in requests
+    model_id: kimi-k3.1
+    # 声明的能力与参数契约型号（用于匹配 Kimi K3.1 Pro 参数契约） / Declared contract model (matches Kimi K3.1 Pro contract)
+    profile_model: kimi-k3.1-pro
+    # 厂商协议档位（kimi：启用 Kimi 显式 5m/1h TTL 契约及 Messages/Responses 工具选择边界）
+    # Vendor protocol profile (kimi: explicit 5m/1h TTL contract & Messages/Responses tool-choice boundaries)
+    vendor_profile: kimi
+    # 套件专属覆盖配置 / Per-suite overrides
+    overrides:
+      # Kimi 专项能力测试覆盖项 / Kimi specialized capability suite overrides
+      kimi:
+        # 报告中展示的渠道名称 / Channel display name in Kimi reports
+        channel_name: 九章云极
+        # 声明使用的 Kimi K3.1 Pro 规范型号 / Declared Kimi K3.1 Pro contract model
+        profile_model: kimi-k3.1-pro
+    # 多协议接入端点配置（未显式列出的 Responses 默认拼接 <base_url>/v1/responses + bearer）
+    # Multi-protocol endpoint settings (omitted Responses defaults to <base_url>/v1/responses + bearer)
+    protocols:
+      # OpenAI Chat Completions 协议配置 / OpenAI Chat Completions protocol config
+      chat:
+        # Chat Completions 完整请求地址 / Full Chat Completions endpoint URL
+        url: http://10.220.75.84:19090/v1/chat/completions
+        # 鉴权方式（bearer | x-api-key | none） / Auth header mode (bearer | x-api-key | none)
+        auth_mode: bearer
+      # Anthropic Messages 协议配置 / Anthropic Messages protocol config
+      messages:
+        # 相对 base_url 的 Messages 接口路径 / Messages endpoint path relative to base_url
+        path: "/v1/messages"
+        # 鉴权方式（bearer | x-api-key | none） / Auth header mode (bearer | x-api-key | none)
+        auth_mode: "bearer"
+        # Anthropic 协议版本号请求头 / Anthropic API version header
+        version: "2023-06-01"

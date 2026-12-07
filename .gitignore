@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# ==============================================================================
+# 框架专属 / Framework-specific
+# ==============================================================================
+# 运行时产物 / Runtime outputs
+reports/
+builds/
+
+# IDE / 测试缓存 / IDE & test cache
+.idea/
+.pytest_cache/
+__MACOSX/

@@ -1,0 +1,285 @@
+{
+  "checked_at": "2026-11-24",
+  "policy": "精确匹配声明的API型号；profile_model是用户选择的规范，不证明模型身份。当前滚动API文档不回填未知历史快照。",
+  "sources": {
+    "kimi_parameters": "https://platform.kimi.ai/docs/api/models-overview",
+    "kimi_k3": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
+    "kimi_k31": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
+    "kimi_tools": "https://platform.kimi.ai/docs/guide/use-tool-choice",
+    "deepseek_chat": "https://api-docs.deepseek.com/api/create-chat-completion/",
+    "deepseek_thinking": "https://api-docs.deepseek.com/guides/thinking_mode/",
+    "deepseek_1017_release": "https://api-docs.deepseek.com/news/news261017/",
+    "glm53": "https://docs.bigmodel.cn/cn/guide/models/text/glm-5.3",
+    "glm53_flash": "https://docs.bigmodel.cn/cn/guide/models/vlm/glm-5.3-flash",
+    "mimo_chat": "https://mimo.mi.com/docs/api/chat/openai-api",
+    "mimo_anthropic": "https://mimo.mi.com/docs/api/chat/anthropic",
+    "mimo_responses": "https://mimo.mi.com/docs/api/chat/openai-responses",
+    "mimo_thinking": "https://mimo.mi.com/docs/en-US/quick-start/usage-guide/text-generation/deep-thinking",
+    "mimo_passback": "https://mimo.mi.com/docs/usage-guide/passing-back-reasoning_content"
+  },
+  "models": {
+    "kimi-k3": {
+      "family": "kimi",
+      "profile": "kimi-k3",
+      "scope": "Moonshot Chat Completions",
+      "sources": [
+        "kimi_parameters",
+        "kimi_k3",
+        "kimi_tools"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video"],
+      "thinking": "always",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "thinking_field": "unsupported",
+      "fixed_parameters": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "n": 1,
+        "presence_penalty": 0,
+        "frequency_penalty": 0
+      },
+      "max_output_tokens": 1048576
+    },
+    "kimi-k3.1-pro": {
+      "family": "kimi",
+      "profile": "kimi-k3.1",
+      "scope": "Moonshot Chat Completions",
+      "sources": [
+        "kimi_parameters",
+        "kimi_k31",
+        "kimi_tools"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video"],
+      "thinking": "always",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "thinking_field": "unsupported",
+      "fixed_parameters": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "n": 1,
+        "presence_penalty": 0,
+        "frequency_penalty": 0
+      },
+      "max_output_tokens": 1048576
+    },
+    "kimi-k3.1-pro-highspeed": {
+      "family": "kimi",
+      "profile": "kimi-k3.1",
+      "scope": "Moonshot Chat Completions",
+      "sources": [
+        "kimi_parameters",
+        "kimi_k31",
+        "kimi_tools"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video"],
+      "thinking": "always",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "thinking_field": "unsupported",
+      "fixed_parameters": {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "n": 1,
+        "presence_penalty": 0,
+        "frequency_penalty": 0
+      },
+      "max_output_tokens": 1048576
+    },
+    "deepseek-flash": {
+      "family": "deepseek",
+      "profile": "deepseek-v4.1-flash",
+      "scope": "当前滚动官方API别名（DeepSeek-V4.1-Flash）；不能自动等价到第三方快照ID",
+      "sources": [
+        "deepseek_chat",
+        "deepseek_thinking"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image"],
+      "top_p_behavior": "thinking_only_0.95_to_1.0",
+      "thinking": "optional",
+      "effort": [
+        "none",
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "high",
+      "max_output_tokens": 393216
+    },
+    "deepseek-v4-pro": {
+      "family": "deepseek",
+      "profile": "deepseek-v4-pro",
+      "scope": "官方API明确型号（纯文本旗舰）",
+      "sources": [
+        "deepseek_chat",
+        "deepseek_thinking"
+      ],
+      "multimodal": false,
+      "modalities": ["text"],
+      "top_p_behavior": "non_thinking_only",
+      "thinking": "optional",
+      "effort": [
+        "none",
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "high",
+      "max_output_tokens": 393216
+    },
+    "glm-5.3": {
+      "family": "glm",
+      "profile": "glm-5.3",
+      "scope": "BigModel GLM-5.3 Chat Completions（纯文本旗舰）",
+      "sources": [
+        "glm53"
+      ],
+      "multimodal": false,
+      "modalities": ["text"],
+      "thinking": "always",
+      "thinking_field": "enabled_only",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "max_output_tokens": 131072
+    },
+    "glm-5.3-flash": {
+      "family": "glm",
+      "profile": "glm-5.3-flash",
+      "scope": "BigModel GLM-5.3-Flash Chat Completions（原生多模态）",
+      "sources": [
+        "glm53_flash",
+        "glm53"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "file"],
+      "thinking": "always",
+      "thinking_field": "enabled_only",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "max_output_tokens": 131072
+    },
+    "glm-5.3-flashx": {
+      "family": "glm",
+      "profile": "glm-5.3-flash",
+      "scope": "BigModel GLM-5.3-FlashX Chat Completions（原生多模态高速版）",
+      "sources": [
+        "glm53_flash",
+        "glm53"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "file"],
+      "thinking": "always",
+      "thinking_field": "enabled_only",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "max_output_tokens": 131072
+    },
+    "glm-5.3-flashx-legal": {
+      "family": "glm",
+      "profile": "glm-5.3-flash",
+      "scope": "BigModel GLM-5.3-FlashX-Legal Chat Completions（法律多模态版）",
+      "sources": [
+        "glm53_flash",
+        "glm53"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "file"],
+      "thinking": "always",
+      "thinking_field": "enabled_only",
+      "effort": [
+        "low",
+        "high",
+        "max"
+      ],
+      "effort_default": "max",
+      "max_output_tokens": 131072
+    },
+    "mimo-v2.6-pro": {
+      "family": "mimo",
+      "profile": "mimo-v2.6-pro",
+      "scope": "Xiaomi MiMo-V2.6-Pro 全模态旗舰（OpenAI Chat / Responses / Anthropic Messages；1M 上下文，128K 输出）",
+      "sources": [
+        "mimo_chat",
+        "mimo_anthropic",
+        "mimo_responses",
+        "mimo_thinking",
+        "mimo_passback"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "audio"],
+      "thinking": "optional",
+      "thinking_default": "enabled",
+      "context_window": 1048576,
+      "max_output_tokens": 131072
+    },
+    "mimo-v2.6-pro-ultraspeed": {
+      "family": "mimo",
+      "profile": "mimo-v2.6-pro",
+      "scope": "Xiaomi MiMo-V2.6-Pro-Ultraspeed 全模态高速版（与 mimo-v2.6-pro 同协议契约，高吞吐推理）",
+      "sources": [
+        "mimo_chat",
+        "mimo_anthropic",
+        "mimo_responses",
+        "mimo_thinking",
+        "mimo_passback"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "audio"],
+      "thinking": "optional",
+      "thinking_default": "enabled",
+      "context_window": 1048576,
+      "max_output_tokens": 131072
+    },
+    "mimo-v2.6-flash": {
+      "family": "mimo",
+      "profile": "mimo-v2.6-pro",
+      "scope": "Xiaomi MiMo-V2.6-Flash 轻量全模态版（1M 上下文，128K 输出）",
+      "sources": [
+        "mimo_chat",
+        "mimo_anthropic",
+        "mimo_responses",
+        "mimo_thinking",
+        "mimo_passback"
+      ],
+      "multimodal": true,
+      "modalities": ["text", "image", "video", "audio"],
+      "thinking": "optional",
+      "thinking_default": "enabled",
+      "context_window": 1048576,
+      "max_output_tokens": 131072
+    }
+  },
+  "unverified": {
+    "DeepSeek-V4.1-Flash-1017": "已找到官方发布页与权重，但该快照的第三方接口名/全部参数和当前滚动API等价关系未核实；仅报告通用契约及观察项，不继承邻近版本硬边界。",
+    "other_aliases": "未登记别名不得通过分词/前缀自动等同其他版本；可在中央通道显式声明profile_model，报告保留来源。"
+  }
+}

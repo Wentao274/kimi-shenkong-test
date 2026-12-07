@@ -1,0 +1,1470 @@
+# ==============================================================================
+# 协议兼容与缓存 / 缓存 TTL 测试 · 统一配置文件
+# Protocol Compatibility & Cache / Cache TTL Tests - Unified Configuration
+# ==============================================================================
+# 说明 / Overview:
+#   本文件统一管理以下两项协议与缓存测试套件的全部参数与判定规则：
+#     1. protocol_cache : 协议兼容与缓存测试（10 个节点：Messages/Responses 基础兼容、非流式与流式缓存、扩展兼容、工具选择边界）
+#     2. cache_ttl      : 缓存 TTL 测试（9 个短时写入回读与非法参数校验节点 + 真实 5m/1h 存活、过期与续期验证模式）
+#
+#   This file centrally manages both protocol & cache suites:
+#     1. protocol_cache : Protocol Compatibility & Cache Tests (10 nodes incl. tool-choice boundaries)
+#     2. cache_ttl      : Cache TTL Tests (9 short write/read & validation nodes + real-time 5m/1h lifetime mode)
+#
+# 重要说明 / Important Notes:
+#   - 命令行参数（CLI flags）保留用于单次临时覆盖，优先级：CLI 参数 > 本配置文件 > 内置兜底默认值。
+#     CLI flags remain supported for one-off overrides (priority: CLI > this config file > built-in defaults).
+#   - 通用规则模式 (mode) 取值说明 / Common rule mode values:
+#       enforce : 强校验（不满足则判 FAIL）/ Enforced (affects PASS/FAIL)
+#       warn    : 警告提示（记 WARN，默认不判 FAIL；严格模式或单独配置时可收紧）/ Warning only
+#       info    : 仅记录观察（写入报告，不影响 PASS/FAIL）/ Informational observation only
+#       off     : 关闭该项检查或跳过该用例 / Disabled or skipped
+#       auto    : 按模型系列与全局 profile 自动决定 / Automatically resolved by model family & profile
+# ==============================================================================
+
+# 配置文件结构版本号（内部格式校验用，请勿随意修改） / Config schema version (internal validation)
+schema_version: 2
+
+
+# ==============================================================================
+# 第一部分：协议兼容与缓存测试 (protocol_cache · 10 个节点)
+# Section 1: Protocol Compatibility & Cache Tests (protocol_cache · 10 Nodes)
+# ==============================================================================
+protocol_cache:
+  # ----------------------------------------------------------------------------
+  # 1.1 全局执行参数 / Global Execution Defaults
+  # ----------------------------------------------------------------------------
+  execution:
+    # 判定口径（原交互项「是否启用严格判定」）：default（常规口径）| strict（严格模式，启用单轮下限与扩展兼容等）
+    # Verdict profile (replaces interactive --strict prompt): default | strict
+    profile: default
+
+    # 单次请求总超时秒数（原交互项「本轮每个请求最长等待秒数」；严格模式不再隐式延长）
+    # Per-request total timeout in seconds (replaces interactive --request-timeout prompt)
+    request_timeout_s: 120
+
+    # 每种缓存模式总轮数（原交互项「每种缓存模式总轮数」，整数 >= 2，含预热轮；不是重试次数）
+    # Total rounds per cache mode including warmup (replaces interactive --attempts prompt; integer >= 2)
+    attempts: 10
+
+    # 同一协议连续网络/超时/429/5xx 错误的停止上限（原交互项，整数 >= 0，0 表示禁用熔断）
+    # Max consecutive network/timeout/429/5xx errors per protocol before stopping (0 = disabled)
+    max_consecutive_errors: 3
+
+    # 相邻两次请求之间的等待间隔秒数（>= 0） / Delay in seconds between consecutive requests (>= 0)
+    interval_s: 0.2
+
+    # 基础兼容与缓存节点的默认最大输出 Token 数 / Default max output tokens for compat and cache nodes
+    max_output_tokens: 2048
+
+    # 扩展兼容节点（msg_ext / resp_ext）的默认最大输出 Token 预算 / Default max output tokens for extended compat nodes
+    ext_max_output_tokens: 4096
+
+    # 缓存测试公共前缀的字符长度（>= 100） / Common cache prefix length in characters (>= 100)
+    prefix_chars: 12000
+
+    # 缓存节点默认执行的模式列表：fixed_prefix（固定前缀）、multi_turn（多轮上下文）
+    # Default cache modes executed per cache node: fixed_prefix, multi_turn
+    cache_modes:
+      - fixed_prefix  # 固定系统前缀缓存测试 / Fixed system prefix cache test
+      - multi_turn    # 多轮上下文累积缓存测试 / Multi-turn growing context cache test
+
+    # 默认鉴权头方式：auto（Messages 用 x-api-key，Responses 用 Bearer）| bearer | x-api-key | none
+    # Default auth header mode: auto | bearer | x-api-key | none
+    auth_mode: auto
+
+    # Anthropic Messages 协议请求头 anthropic-version / Anthropic Messages API version header
+    anthropic_version: "2023-06-01"
+
+    # Messages 缓存测试是否在 system 块自动附带 cache_control: {type: ephemeral}
+    # Whether to attach cache_control: {type: ephemeral} on Messages system block
+    messages_system_cache_control: true
+
+    # 缓存契约提供方：auto（按通道模型/厂商自动识别）| generic | glm | deepseek | kimi | mimo
+    # Cache contract provider: auto (by channel vendor/model) | generic | glm | deepseek | kimi | mimo
+    cache_provider: auto
+
+    # 扩展兼容节点是否启用思考/推理探测：null（自动：GLM-5.3 与 MiMo V2.6 默认开启，其余默认关闭）| true（强制开启）| false（强制关闭）
+    # Enable thinking probes in ext nodes: null (auto: true for GLM-5.3 and MiMo V2.6, false otherwise) | true | false
+    supports_thinking: null
+
+    # 扩展兼容节点工具调用的 tool_choice 策略：auto（自动选择）| force（强制指定调用 get_weather）
+    # tool_choice strategy for ext tool_call cases: auto | force
+    ext_tool_choice: auto
+
+    # 通用模型在 Messages 扩展思考探测中发送的 thinking 参数体 / Default Messages thinking payload for generic models
+    ext_messages_thinking:
+      # 思考开关类型 / Thinking type
+      type: enabled
+      # 思考 Token 预算 / Thinking token budget
+      budget_tokens: 1024
+
+    # 通用模型在 Responses 扩展思考探测中发送的 reasoning 参数体 / Default Responses reasoning payload for generic models
+    ext_responses_reasoning:
+      # 推理强度档位 / Reasoning effort level
+      effort: medium
+      # 推理摘要模式 / Reasoning summary mode
+      summary: auto
+
+    # 慢请求提示阈值秒数（仅汇总提示，不参与 PASS/FAIL 判定） / Slow request warning threshold in seconds (info only)
+    slow_request_s: 15
+
+    # 单次请求等待期间的终端心跳进度提示间隔秒数 / Progress heartbeat print interval in seconds
+    progress_interval_s: 10
+
+    # 单次 HTTP 响应允许读取的最大字节数（默认 16 MiB） / Max response body bytes read per request (default 16 MiB)
+    max_response_bytes: 16777216
+
+    # 旧版报告正文截断兼容项（新版报告始终保留完整证据，仅作配置兼容） / Legacy body truncation compat field (full evidence retained)
+    report_body_limit_chars: 8192
+
+    # 是否继承系统代理环境变量（HTTP_PROXY / HTTPS_PROXY）；默认 false 直连 / Whether to trust system proxy env vars
+    trust_env: false
+
+    # 是否校验 HTTPS TLS 证书 / Whether to verify HTTPS TLS certificates
+    verify_tls: true
+
+    # 报告中显示的执行人名称 / Operator name shown in reports
+    operator: "本地执行人"
+
+    # 按协议 / 节点键 / 用例键单独覆盖请求超时秒数（优先级：用例 > 节点 > 协议 > request_timeout_s）
+    # Per-protocol, per-node, or per-case timeout overrides in seconds
+    timeout_overrides: {}
+
+    # 严格模式（profile: strict 或 --strict）激活时的默认规则覆盖值 / Default rule overrides when profile=strict
+    strict_overrides:
+      # 严格模式下启用 P1 单轮最低缓存命中率门槛（0.0–1.0） / Per-round cache hit floor in strict mode (0.0–1.0)
+      min_round_hit_rate: 0.70
+      # 严格模式下是否将缓存平均命中率与单轮门槛设为强校验 / Enforce cache thresholds even on GLM-5.3 in strict mode
+      enforce_cache_thresholds: true
+      # 严格模式下默认包含扩展兼容节点（CLI 未传 --nodes 时） / Include extended compat nodes by default in strict mode
+      extended_compat: true
+      # 严格模式下 Messages 默认使用的鉴权模式 / Default Messages auth mode under strict profile
+      auth_mode: x-api-key
+
+    # 官方观测对照配置（客户独立包已关闭，不依赖内置官方参考数据） / Optional official observation comparison (disabled in standalone package)
+    official_comparison:
+      # 是否启用官方观测对照展示（false = 关闭；独立客户包不附带官方参考文件） / Enable official comparison table (false = disabled)
+      enabled: false
+
+    # 完整测试默认按顺序执行的 10 个节点列表（指定节点测试可任选其子集；工具选择边界节点按适用厂商自动适配/跳过）
+    # Ordered list of all 10 nodes executed in a Full Test (tool-choice boundary nodes auto-adapt/SKIP by vendor)
+    enabled_nodes:
+      - msg_compat         # 节点 1：Messages 协议兼容（非流式 + 流式） / Node 1: Messages protocol compatibility
+      - msg_cache          # 节点 2：Messages 非流式缓存 / Node 2: Messages non-streaming cache
+      - resp_compat        # 节点 3：Responses 协议兼容（非流式 + 流式） / Node 3: Responses protocol compatibility
+      - resp_cache         # 节点 4：Responses 非流式缓存 / Node 4: Responses non-streaming cache
+      - msg_ext            # 节点 5：Messages 扩展兼容（工具调用/多轮/思考） / Node 5: Messages extended compatibility
+      - resp_ext           # 节点 6：Responses 扩展兼容（工具调用/多轮/思考） / Node 6: Responses extended compatibility
+      - msg_cache_stream   # 节点 7：Messages 流式缓存 / Node 7: Messages streaming cache
+      - resp_cache_stream  # 节点 8：Responses 流式缓存 / Node 8: Responses streaming cache
+      - msg_tool_boundary  # 节点 9：Messages 工具选择边界（Kimi 8 项正/负向与思考交互矩阵） / Node 9: Messages tool-choice boundary
+      - resp_tool_boundary # 节点 10：Responses 工具选择边界（Kimi 7 项正/负向与思考交互矩阵） / Node 10: Responses tool-choice boundary
+
+  # ----------------------------------------------------------------------------
+  # 1.2 各测试节点独立参数与判定规则 / Per-Node Parameters & Judgment Rules (10 Nodes)
+  # ----------------------------------------------------------------------------
+  nodes:
+    # ==========================================================================
+    # 节点 1：Messages 协议兼容 / Node 1: Messages Protocol Compatibility
+    # ==========================================================================
+    msg_compat:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.max_output_tokens） / Node-level max output tokens (null = inherit)
+      max_output_tokens: null
+      # 本节点包含的传输模式列表 / Transport modes included in this node
+      modes:
+        - non_stream  # 非流式请求 / Non-streaming request
+        - stream      # 流式 SSE 请求 / Streaming SSE request
+      # 发送给模型的指令前缀 / Prompt instruction prefix
+      prompt_prefix: "只回复："
+      # 期望模型回复的目标文本 / Expected target reply text
+      expected_text: "协议兼容测试通过"
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 是否要求返回非空正文文本 / Require non-empty response text
+        require_non_empty_text: true
+        # 目标正文精确匹配模式：auto（GLM-5.3 强校验，其他型号不强判）| enforce（强校验）| info（仅记录）| off（关闭）
+        # Exact target text match mode: auto (enforced for GLM-5.3) | enforce | info | off
+        exact_text_match_mode: auto
+
+    # ==========================================================================
+    # 节点 2：Messages 缓存（非流式） / Node 2: Messages Non-Streaming Cache
+    # ==========================================================================
+    msg_cache:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点每模式总轮数（null = 沿用 execution.attempts） / Total rounds per mode (null = inherit execution.attempts)
+      attempts: null
+      # 本节点公共前缀字符数（null = 沿用 execution.prefix_chars） / Common prefix length in chars (null = inherit)
+      prefix_chars: null
+      # 本节点缓存模式列表（null = 沿用 execution.cache_modes） / Cache modes list (null = inherit execution.cache_modes)
+      cache_modes: null
+      # 各缓存模式不计入统计的预热轮数（留空则自动：DeepSeek 固定前缀 2 轮，其余 1 轮）
+      # Warmup rounds excluded from metrics per mode (empty = auto: 2 for DeepSeek fixed_prefix, 1 otherwise)
+      warmup_rounds: {}
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 平均缓存命中率达标门槛（0.0–1.0，默认 0.9 即 90%） / Overall mean cache hit rate threshold (0.0–1.0, default 0.9)
+        cache_hit_threshold: 0.9
+        # 平均命中率门槛判定模式：auto（GLM-5.3 常规仅对照、严格模式强校验；其他模型强校验）| enforce | info | off
+        # Mean hit rate threshold mode: auto | enforce | info | off
+        threshold_mode: auto
+        # P1 单轮最低缓存命中率下限（null = 沿用 profile，严格模式为 0.70；填数值如 0.70 立即生效）
+        # P1 per-round minimum cache hit rate floor (null = follow profile; float 0.0–1.0 enables directly)
+        min_round_hit_rate: null
+        # P1 单轮命中率下限判定模式：auto（随 threshold_mode）| enforce | info | off
+        # P1 per-round hit floor mode: auto | enforce | info | off
+        min_round_hit_mode: auto
+        # P2 测量轮缺少缓存字段（cache_read_input_tokens 为空）判定模式：enforce | info | off
+        # P2 missing cache usage field check mode: enforce | info | off
+        cache_field_missing_mode: enforce
+        # 是否要求全部轮次均 HTTP 200 且协议结构合法 / Require all rounds to pass HTTP & structure checks
+        require_all_rounds_passed: true
+
+    # ==========================================================================
+    # 节点 3：Responses 协议兼容 / Node 3: Responses Protocol Compatibility
+    # ==========================================================================
+    resp_compat:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.max_output_tokens） / Node-level max output tokens (null = inherit)
+      max_output_tokens: null
+      # 本节点包含的传输模式列表 / Transport modes included in this node
+      modes:
+        - non_stream  # 非流式请求 / Non-streaming request
+        - stream      # 流式 SSE 请求 / Streaming SSE request
+      # Responses 协议 instructions 系统指令 / System instructions for Responses compat check
+      instructions: "请简洁回答。"
+      # 发送给模型的指令前缀 / Prompt instruction prefix
+      prompt_prefix: "只回复："
+      # 期望模型回复的目标文本 / Expected target reply text
+      expected_text: "协议兼容测试通过"
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 是否要求返回非空正文文本 / Require non-empty response text
+        require_non_empty_text: true
+        # 目标正文精确匹配模式：auto（GLM-5.3 强校验，其他型号不强判）| enforce | info | off
+        # Exact target text match mode: auto | enforce | info | off
+        exact_text_match_mode: auto
+
+    # ==========================================================================
+    # 节点 4：Responses 缓存（非流式） / Node 4: Responses Non-Streaming Cache
+    # ==========================================================================
+    resp_cache:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点每模式总轮数（null = 沿用 execution.attempts） / Total rounds per mode (null = inherit execution.attempts)
+      attempts: null
+      # 本节点公共前缀字符数（null = 沿用 execution.prefix_chars） / Common prefix length in chars (null = inherit)
+      prefix_chars: null
+      # 本节点缓存模式列表（null = 沿用 execution.cache_modes） / Cache modes list (null = inherit execution.cache_modes)
+      cache_modes: null
+      # 各缓存模式不计入统计的预热轮数（留空则自动） / Warmup rounds excluded per mode (empty = auto)
+      warmup_rounds: {}
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 平均缓存命中率达标门槛（0.0–1.0，默认 0.9） / Overall mean cache hit rate threshold (0.0–1.0, default 0.9)
+        cache_hit_threshold: 0.9
+        # 平均命中率门槛判定模式：auto | enforce | info | off / Mean hit rate threshold mode: auto | enforce | info | off
+        threshold_mode: auto
+        # P1 单轮最低缓存命中率下限（null = 沿用 profile） / P1 per-round min hit rate floor (null = follow profile)
+        min_round_hit_rate: null
+        # P1 单轮命中率下限判定模式：auto | enforce | info | off / P1 per-round hit floor mode: auto | enforce | info | off
+        min_round_hit_mode: auto
+        # P2 测量轮缺少缓存字段判定模式：enforce | info | off / P2 missing cache field mode: enforce | info | off
+        cache_field_missing_mode: enforce
+        # 是否要求全部轮次均通过 / Require all rounds to pass HTTP & structure checks
+        require_all_rounds_passed: true
+
+    # ==========================================================================
+    # 节点 5：Messages 扩展兼容 / Node 5: Messages Extended Compatibility
+    # ==========================================================================
+    msg_ext:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.ext_max_output_tokens） / Node-level max output tokens (null = inherit)
+      max_output_tokens: null
+      # 本节点包含的扩展用例列表 / Extended sub-cases included in this node
+      modes:
+        - tool_call         # 非流式工具调用 / Non-streaming tool call
+        - tool_call_stream  # 流式工具调用 / Streaming tool call
+        - multi_turn_chat   # 两轮多轮对话记忆 / Two-turn multi-turn chat memory
+        - thinking          # 非流式思考/推理 / Non-streaming thinking/reasoning
+        - thinking_stream   # 流式思考/推理 / Streaming thinking/reasoning
+      # 各扩展用例提示词 / Prompt templates for extended sub-cases
+      prompts:
+        # 工具调用提示词 / Tool call prompt
+        tool_call: "请调用 get_weather 工具查询北京现在的天气，不要直接回答。"
+        # 多轮对话第 1 轮提示词（埋入暗号） / Multi-turn round 1 prompt (embeds secret code)
+        multi_turn_chat_1: "请记住暗号：蓝鲸-4721。只回复：已记住"
+        # 多轮对话第 2 轮提示词（回测暗号） / Multi-turn round 2 prompt (recalls secret code)
+        multi_turn_chat_2: "我刚才让你记住的暗号是什么？只回复暗号。"
+        # 思考/推理算术提示词 / Thinking/reasoning arithmetic prompt
+        thinking: "请先思考再回答：17 乘以 23 等于多少？最后只给出数字。"
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 子项 5.1：工具调用（非流式 & 流式）判定规则 / Sub-check 5.1: Tool call rules
+        tool_call:
+          # 规则模式：enforce（强校验）| info（仅记录）| off（跳过） / Rule mode: enforce | info | off
+          mode: enforce
+          # 期望被调用的工具名称 / Expected tool function name
+          expected_tool_name: "get_weather"
+          # 是否要求返回非空工具调用 ID（id） / Require non-empty tool_use id
+          require_tool_call_id: true
+          # 期望的 city 参数值 / Expected city argument value
+          expected_city: "北京"
+          # city 参数匹配方式：auto（GLM-5.3 精确匹配 expected_city，其余非空字符串）| exact | non_empty
+          # City argument matching mode: auto | exact | non_empty
+          city_match_mode: auto
+          # 期望的终止原因 stop_reason / Expected stop_reason for tool call
+          expected_stop_reason: "tool_use"
+        # 子项 5.2：两轮多轮对话判定规则 / Sub-check 5.2: Two-turn multi-turn chat rules
+        multi_turn_chat:
+          # 规则模式：enforce | info | off / Rule mode: enforce | info | off
+          mode: enforce
+          # 第 1 轮期望回复原文 / Expected reply text on turn 1
+          expected_turn1_text: "已记住"
+          # 第 1 轮精确匹配模式：auto（GLM-5.3 强校验，其余不强判）| enforce | info | off
+          # Turn 1 exact match mode: auto | enforce | info | off
+          turn1_exact_match_mode: auto
+          # 第 2 轮完整暗号文本 / Expected full secret code on turn 2
+          expected_memory_text: "蓝鲸-4721"
+          # 第 2 轮暗号核心编号（用于 contains 匹配） / Core code substring for contains matching
+          expected_memory_code: "4721"
+          # 第 2 轮匹配方式：auto（GLM-5.3 精确匹配完整暗号，其余包含核心编号）| exact | contains
+          # Turn 2 matching mode: auto | exact | contains
+          turn2_match_mode: auto
+        # 子项 5.3：思考/推理（非流式 & 流式）判定规则 / Sub-check 5.3: Thinking/reasoning rules
+        thinking:
+          # 规则模式：auto（跟随 execution.supports_thinking）| enforce | info | off
+          # Rule mode: auto (follows supports_thinking) | enforce | info | off
+          mode: auto
+          # 是否要求返回 thinking 块（含 thinking 文本或 signature） / Require thinking block with text or signature
+          require_thinking_block: true
+          # 是否要求 thinking 块位于 text 块之前 / Require thinking block to precede text block
+          require_thinking_before_text: true
+          # 是否要求最终正文 text 非空 / Require non-empty final assistant text
+          require_non_empty_text: true
+          # 期望的算术答案 / Expected arithmetic answer
+          expected_answer: "391"
+          # 答案匹配模式：auto（GLM-5.3 精确匹配，其余 info 仅提示）| exact | contains | info | off
+          # Answer match mode: auto | exact | contains | info | off
+          answer_match_mode: auto
+          # 观察型思考探测（如默认思考观察）未见思考证据时的状态：NC（证据不足）| FAIL | INFO
+          # Verdict when observable thinking evidence is absent: NC | FAIL | INFO
+          on_unobservable_thinking: NC
+
+    # ==========================================================================
+    # 节点 6：Responses 扩展兼容 / Node 6: Responses Extended Compatibility
+    # ==========================================================================
+    resp_ext:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.ext_max_output_tokens） / Node-level max output tokens (null = inherit)
+      max_output_tokens: null
+      # 本节点包含的扩展用例列表 / Extended sub-cases included in this node
+      modes:
+        - tool_call         # 非流式工具调用 / Non-streaming function_call
+        - tool_call_stream  # 流式工具调用 / Streaming function_call
+        - multi_turn_chat   # 两轮多轮对话记忆 / Two-turn multi-turn chat memory
+        - thinking          # 非流式思考/推理 / Non-streaming reasoning
+        - thinking_stream   # 流式思考/推理 / Streaming reasoning
+      # 各扩展用例提示词 / Prompt templates for extended sub-cases
+      prompts:
+        # 工具调用提示词 / Tool call prompt
+        tool_call: "请调用 get_weather 工具查询北京现在的天气，不要直接回答。"
+        # 多轮对话第 1 轮提示词 / Multi-turn round 1 prompt
+        multi_turn_chat_1: "请记住暗号：蓝鲸-4721。只回复：已记住"
+        # 多轮对话第 2 轮提示词 / Multi-turn round 2 prompt
+        multi_turn_chat_2: "我刚才让你记住的暗号是什么？只回复暗号。"
+        # 思考/推理算术提示词 / Thinking/reasoning arithmetic prompt
+        thinking: "请先思考再回答：17 乘以 23 等于多少？最后只给出数字。"
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 子项 6.1：工具调用（非流式 & 流式）判定规则 / Sub-check 6.1: Function call rules
+        tool_call:
+          # 规则模式：enforce | info | off / Rule mode: enforce | info | off
+          mode: enforce
+          # 期望被调用的函数名称 / Expected function name
+          expected_tool_name: "get_weather"
+          # 是否要求返回非空 call_id / Require non-empty call_id
+          require_tool_call_id: true
+          # 期望的 city 参数值 / Expected city argument value
+          expected_city: "北京"
+          # city 参数匹配方式：auto（GLM-5.3 精确匹配，其余非空字符串）| exact | non_empty / City match mode
+          city_match_mode: auto
+          # 期望的响应终止状态 status / Expected terminal response status
+          expected_stop_reason: "completed"
+          # 流式参数增量拼接一致性检查模式：enforce | info | off / Stream arguments delta consistency check mode
+          stream_args_consistency_mode: enforce
+        # 子项 6.2：两轮多轮对话判定规则 / Sub-check 6.2: Two-turn multi-turn chat rules
+        multi_turn_chat:
+          # 规则模式：enforce | info | off / Rule mode: enforce | info | off
+          mode: enforce
+          # 第 1 轮期望回复原文 / Expected turn 1 reply text
+          expected_turn1_text: "已记住"
+          # 第 1 轮精确匹配模式：auto | enforce | info | off / Turn 1 exact match mode
+          turn1_exact_match_mode: auto
+          # 第 2 轮完整暗号文本 / Expected full secret code on turn 2
+          expected_memory_text: "蓝鲸-4721"
+          # 第 2 轮暗号核心编号 / Core code substring for contains matching
+          expected_memory_code: "4721"
+          # 第 2 轮匹配方式：auto | exact | contains / Turn 2 matching mode
+          turn2_match_mode: auto
+        # 子项 6.3：思考/推理（非流式 & 流式）判定规则 / Sub-check 6.3: Reasoning rules
+        thinking:
+          # 规则模式：auto（跟随 execution.supports_thinking）| enforce | info | off / Rule mode
+          mode: auto
+          # 是否要求返回 reasoning 输出项或 reasoning_tokens > 0 / Require reasoning output item or reasoning_tokens > 0
+          require_reasoning_or_tokens: true
+          # 是否要求最终正文非空 / Require non-empty final assistant text
+          require_non_empty_text: true
+          # 期望的算术答案 / Expected arithmetic answer
+          expected_answer: "391"
+          # 答案匹配模式：auto（GLM-5.3 精确匹配，其余 info 仅提示）| exact | contains | info | off / Answer match mode
+          answer_match_mode: auto
+          # 观察型思考探测未见思考证据时的状态：NC | FAIL | INFO / Verdict on unobservable thinking
+          on_unobservable_thinking: NC
+
+    # ==========================================================================
+    # 节点 7：Messages 流式缓存 / Node 7: Messages Streaming Cache
+    # ==========================================================================
+    msg_cache_stream:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点每模式总轮数（null = 沿用 execution.attempts） / Total rounds per mode (null = inherit)
+      attempts: null
+      # 本节点公共前缀字符数（null = 沿用 execution.prefix_chars） / Common prefix length in chars (null = inherit)
+      prefix_chars: null
+      # 本节点缓存模式列表（null = 沿用 execution.cache_modes） / Cache modes list (null = inherit)
+      cache_modes: null
+      # 各缓存模式不计入统计的预热轮数（留空则自动） / Warmup rounds excluded per mode (empty = auto)
+      warmup_rounds: {}
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 平均缓存命中率达标门槛（0.0–1.0，默认 0.9） / Overall mean cache hit rate threshold (0.0–1.0)
+        cache_hit_threshold: 0.9
+        # 平均命中率门槛判定模式：auto | enforce | info | off / Mean hit rate threshold mode
+        threshold_mode: auto
+        # P1 单轮最低缓存命中率下限（null = 沿用 profile） / P1 per-round min hit rate floor
+        min_round_hit_rate: null
+        # P1 单轮命中率下限判定模式：auto | enforce | info | off / P1 per-round hit floor mode
+        min_round_hit_mode: auto
+        # P2 测量轮缺少缓存字段判定模式：enforce | info | off / P2 missing cache field mode
+        cache_field_missing_mode: enforce
+        # 是否要求全部轮次均通过 / Require all rounds to pass HTTP & structure checks
+        require_all_rounds_passed: true
+
+    # ==========================================================================
+    # 节点 8：Responses 流式缓存 / Node 8: Responses Streaming Cache
+    # ==========================================================================
+    resp_cache_stream:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点每模式总轮数（null = 沿用 execution.attempts） / Total rounds per mode (null = inherit)
+      attempts: null
+      # 本节点公共前缀字符数（null = 沿用 execution.prefix_chars） / Common prefix length in chars (null = inherit)
+      prefix_chars: null
+      # 本节点缓存模式列表（null = 沿用 execution.cache_modes） / Cache modes list (null = inherit)
+      cache_modes: null
+      # 各缓存模式不计入统计的预热轮数（留空则自动） / Warmup rounds excluded per mode (empty = auto)
+      warmup_rounds: {}
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望的 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # 平均缓存命中率达标门槛（0.0–1.0，默认 0.9） / Overall mean cache hit rate threshold (0.0–1.0)
+        cache_hit_threshold: 0.9
+        # 平均命中率门槛判定模式：auto | enforce | info | off / Mean hit rate threshold mode
+        threshold_mode: auto
+        # P1 单轮最低缓存命中率下限（null = 沿用 profile） / P1 per-round min hit rate floor
+        min_round_hit_rate: null
+        # P1 单轮命中率下限判定模式：auto | enforce | info | off / P1 per-round hit floor mode
+        min_round_hit_mode: auto
+        # P2 测量轮缺少缓存字段判定模式：enforce | info | off / P2 missing cache field mode
+        cache_field_missing_mode: enforce
+        # 是否要求全部轮次均通过 / Require all rounds to pass HTTP & structure checks
+        require_all_rounds_passed: true
+
+    # ==========================================================================
+    # 节点 9：Messages 工具选择边界 / Node 9: Messages Tool-Choice Boundary
+    # ==========================================================================
+    msg_tool_boundary:
+      # 节点运行模式：enforce（强校验）| info（仅记录观察）| off（跳过） / Node judgment mode: enforce | info | off
+      mode: enforce
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.ext_max_output_tokens，默认 4096） / Node-level max output tokens (null = inherit)
+      max_output_tokens: 4096
+      # 本节点包含的 8 项工具选择边界用例 / Ordered list of 8 Messages tool-choice boundary sub-cases
+      modes:
+        - tool_force_any               # 1. 强制工具调用（tool_choice=any → 200） / 1. Force tool call (any -> 200)
+        - tool_result_roundtrip        # 2. 工具结果回传与最终回答（tool_result + none → 200） / 2. Tool result passback (none -> 200)
+        - tool_choice_none             # 3. 禁止工具调用对照（tool_choice=none → 200 无工具） / 3. Disable tools control (none -> 200)
+        - tool_choice_invalid          # 4. 非法工具选择参数（zqx_bogus_choice → 400） / 4. Invalid tool_choice (400)
+        - tool_specified_thinking_on   # 5. 指定函数 + 思考开启（单工具 → 400） / 5. Specified tool + thinking enabled (400)
+        - tool_specified_thinking_off  # 6. 指定函数 + 思考关闭（单工具 → 200 且关闭思考） / 6. Specified tool + thinking disabled (200 & closed)
+        - tool_choice_auto             # 7. 自动选择工具（tool_choice=auto → 200） / 7. Auto tool choice (200)
+        - tool_choice_default          # 8. 缺省工具选择（省略 tool_choice → 200） / 8. Default omitted tool_choice (200)
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 适用厂商范围（默认仅 Kimi 启用官方边界矩阵，其他厂商自动 SKIP；设为 ["*"] 可对全部厂商生效） / Applicable vendor families (default Kimi only; ["*"] for all)
+        applicable_vendors:
+          - kimi  # 月之暗面 Kimi 官方 Messages 工具选择边界契约 / Moonshot Kimi official Messages tool-choice contract
+        # 测试工具函数名 / Tool function name
+        tool_name: "zqx_lookup_receipt"
+        # 工具枚举参数 key 固定取值 / Required enum value for tool parameter key
+        tool_key_value: "LCM-42"
+        # 非法工具选择用例传入的非法 type 值 / Invalid tool_choice.type sent in negative probe
+        invalid_choice_type: "zqx_bogus_choice"
+        # 强制工具调用（type=any）期望状态码 / Expected HTTP status for tool_choice.type=any
+        expected_force_any_status: [200]
+        # 工具结果回传（tool_result + type=none）期望状态码 / Expected HTTP status for tool_result roundtrip
+        expected_roundtrip_status: [200]
+        # 禁止工具调用（type=none）期望状态码 / Expected HTTP status for tool_choice.type=none
+        expected_none_status: [200]
+        # 非法 tool_choice 期望拒绝状态码 / Expected HTTP rejection status for invalid tool_choice
+        expected_invalid_status: [400]
+        # 指定函数 + thinking=enabled 期望拒绝状态码 / Expected HTTP rejection status for specified tool + thinking enabled
+        expected_specified_thinking_on_status: [400]
+        # 指定函数 + thinking=disabled 期望状态码 / Expected HTTP status for specified tool + thinking disabled
+        expected_specified_thinking_off_status: [200]
+        # 自动选择（type=auto）期望状态码 / Expected HTTP status for tool_choice.type=auto
+        expected_auto_status: [200]
+        # 缺省省略 tool_choice 期望状态码 / Expected HTTP status when tool_choice is omitted
+        expected_default_status: [200]
+        # 指定函数 + thinking=disabled 时是否强制校验无 thinking 块且 thinking_tokens 为 0 或不存在 / Enforce closed thinking on specified tool + thinking disabled
+        require_thinking_disabled_on_specified_off: true
+        # 工具结果回传最终回复中回执值的匹配方式：contains（默认，容忍换行/标点）| exact（严格相等） / Receipt match mode in roundtrip reply: contains | exact
+        receipt_match_mode: contains
+        # 负向 400 响应是否校验结构化 JSON error 对象：enforce | info | off / Structured JSON error body check mode on 400 rejections
+        error_body_check_mode: enforce
+
+    # ==========================================================================
+    # 节点 10：Responses 工具选择边界 / Node 10: Responses Tool-Choice Boundary
+    # ==========================================================================
+    resp_tool_boundary:
+      # 节点运行模式：enforce（强校验）| info（仅记录观察）| off（跳过） / Node judgment mode: enforce | info | off
+      mode: enforce
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.ext_max_output_tokens，默认 4096） / Node-level max output tokens (null = inherit)
+      max_output_tokens: 4096
+      # 本节点包含的 7 项工具选择边界用例 / Ordered list of 7 Responses tool-choice boundary sub-cases
+      modes:
+        - tool_choice_required_reject        # 1. tool_choice=required 拒绝对照（官号不支持 → 400） / 1. tool_choice=required reject (400)
+        - tool_choice_none_reject            # 2. tool_choice=none 拒绝对照（官号不支持 → 400） / 2. tool_choice=none reject (400)
+        - tool_choice_invalid                # 3. 非法工具选择参数（zqx_bogus_choice → 400） / 3. Invalid tool_choice (400)
+        - tool_specified_thinking_on         # 4. 指定函数 + 思考开启（单工具 → 400） / 4. Specified function + thinking enabled (400)
+        - tool_specified_thinking_off_reject # 5. 指定函数 + thinking=disabled（单工具官号拒绝 → 400） / 5. Specified function + thinking disabled reject (400)
+        - tool_choice_auto                   # 6. 自动选择工具（tool_choice=auto → 200） / 6. Auto tool choice (200)
+        - tool_choice_default                # 7. 缺省工具选择（省略 tool_choice → 200） / 7. Default omitted tool_choice (200)
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 适用厂商范围（默认仅 Kimi 启用官方 Responses 工具选择拒绝矩阵，其他厂商自动 SKIP） / Applicable vendor families (default Kimi only)
+        applicable_vendors:
+          - kimi  # 月之暗面 Kimi 官方 Responses 工具选择边界契约 / Moonshot Kimi official Responses tool-choice contract
+        # 测试工具函数名 / Tool function name
+        tool_name: "zqx_lookup_receipt"
+        # 工具枚举参数 key 固定取值 / Required enum value for tool parameter key
+        tool_key_value: "LCM-42"
+        # 非法工具选择用例传入的非法 type 值 / Invalid tool_choice.type sent in negative probe
+        invalid_choice_type: "zqx_bogus_choice"
+        # tool_choice=required 期望拒绝状态码（Kimi 官方 Responses 不支持，返回 400） / Expected HTTP rejection status for tool_choice=required
+        expected_required_status: [400]
+        # tool_choice=none 期望拒绝状态码（Kimi 官方 Responses 不支持，返回 400） / Expected HTTP rejection status for tool_choice=none
+        expected_none_status: [400]
+        # 非法 tool_choice 期望拒绝状态码 / Expected HTTP rejection status for invalid tool_choice
+        expected_invalid_status: [400]
+        # 指定函数 + thinking=enabled 期望拒绝状态码 / Expected HTTP rejection status for specified function + thinking enabled
+        expected_specified_thinking_on_status: [400]
+        # 指定函数 + thinking=disabled 期望拒绝状态码（Kimi 官方 Responses 返回 400） / Expected HTTP rejection status for specified function + thinking disabled
+        expected_specified_thinking_off_status: [400]
+        # 自动选择（tool_choice=auto）期望状态码 / Expected HTTP status for tool_choice=auto
+        expected_auto_status: [200]
+        # 缺省省略 tool_choice 期望状态码 / Expected HTTP status when tool_choice is omitted
+        expected_default_status: [200]
+        # 负向 400 响应是否校验结构化 JSON error 对象：enforce | info | off / Structured JSON error body check mode on 400 rejections
+        error_body_check_mode: enforce
+
+
+# ==============================================================================
+# 第二部分：缓存 TTL 测试 (cache_ttl · 9 个短时节点 + 真实时效模式)
+# Section 2: Cache TTL Tests (cache_ttl · 9 Short-Probe Nodes + Lifetime Mode)
+# ==============================================================================
+cache_ttl:
+  # ----------------------------------------------------------------------------
+  # 2.1 全局执行参数 / Global Execution Defaults
+  # ----------------------------------------------------------------------------
+  execution:
+    # 单次请求总超时秒数 / Per-request total timeout in seconds
+    request_timeout_s: 120
+
+    # 同一协议连续网络/超时/429/5xx 错误的停止上限（0 = 禁用熔断） / Max consecutive infra errors per protocol (0 = disabled)
+    max_consecutive_errors: 3
+
+    # 相邻两次请求间隔秒数 / Delay in seconds between consecutive requests
+    interval_s: 0.2
+
+    # TTL 写入与回读使用的公共前缀字符长度（>= 100） / Common cache prefix length in characters (>= 100)
+    prefix_chars: 12000
+
+    # 默认测试的 TTL 档位列表（可选 5m、1h） / Default TTL tiers tested (5m, 1h)
+    ttl_values:
+      - "5m"  # 5 分钟缓存档位 / 5-minute TTL tier
+      - "1h"  # 1 小时缓存档位 / 1-hour TTL tier
+
+    # 短时写入与回读之间的等待秒数（0–60 秒；仅短时验证，不等待真实到期）
+    # Short delay in seconds between write and read probes (0–60s; does not verify real expiry)
+    read_delay_s: 3
+
+    # TTL 写入/回读节点的最大输出 Token 预算 / Max output tokens for TTL write/read nodes
+    max_output_tokens: 2048
+
+    # 非法缓存参数校验节点的最大输出 Token 预算（合法对照只需简短应答）
+    # Max output tokens for invalid-parameter validation nodes (valid control only needs a short reply)
+    validation_max_output_tokens: 256
+
+    # 短时 TTL 写读节点默认的分档响应头检查模式（原交互项「是否严格要求返回 5m/1h Msh 响应头」）：
+    #   info    （默认）：缺头仅记录补充证据不足，已返回的头仍校验一致性（Messages/Responses 响应体自带分档/回显）；
+    #   enforce         ：缺头直接判 FAIL（Chat TTL 节点 5/6 因响应体不区分 5m/1h，已单独设为 enforce）；
+    #   off             ：关闭响应头检查。
+    # Default Msh header check mode for short TTL write/read probes: info | enforce | off
+    default_headers_check_mode: info
+
+    # 非法缓存参数校验节点默认的错误字段定位检查模式（原交互项「验收是否明确要求错误指出具体字段」）：
+    #   enforce （默认）：缺字段名直接判 FAIL（对齐客户准入校验口径）；
+    #   warn            ：缺字段名记 WARN，不影响参数拒绝 PASS；
+    #   info            ：仅记录观察；
+    #   off             ：关闭字段定位检查。
+    # Default error field location check mode for validation nodes: enforce | warn | info | off
+    default_field_name_check_mode: enforce
+
+    # Messages 协议 usage.output_tokens_details.thinking_tokens 默认检查模式（null = 按下方 vendor_profiles 自动适配）：
+    #   null   （默认）：沿用 vendor_profiles.<vendor>.thinking_tokens_mode（Kimi 默认 enforce，DeepSeek 默认 info，GLM/generic 默认 off）；
+    #   enforce        ：强制校验所有通道 Messages 响应必须返回非负整数 thinking_tokens 且 <= output_tokens（缺失判 FAIL）；
+    #   info           ：仅作提示记录，缺失不判 FAIL；
+    #   off            ：关闭 thinking_tokens 检查。
+    # Default Messages thinking_tokens check mode (null = inherit vendor_profiles): enforce | info | off
+    default_thinking_tokens_mode: null
+
+    # 厂商缓存模式档位选择：
+    #   auto（默认）：按通道 vendor_profile / family / model_id 自动匹配 vendor_profiles 下对应厂商档位；
+    #                 - kimi（Kimi K3 / K3.1 Pro 等）→ 显式 5m/1h TTL 契约 + 非法参数 400 校验 + 精确过期续期；
+    #                 - glm / deepseek / mimo / generic → 隐式自动缓存冷写回读探测 + 真实留存时长梯度实测；
+    #   kimi / glm / deepseek / mimo / generic：强制指定某一厂商缓存档位（例如第三方网关完整模拟了 Kimi 显式 TTL 时可强设 kimi）。
+    # Vendor cache profile selection: auto (auto-detect per channel) | kimi | glm | deepseek | mimo | generic
+    vendor_profile: auto
+
+    # 是否限制仅允许特定厂商通道运行（false = 对所有通道开放；true = 仅 allowed_vendors 允许运行）
+    # Whether to restrict execution to specific vendor families (false = open to all channels)
+    enforce_vendor_restriction: false
+
+    # 允许运行的厂商列表（仅在 enforce_vendor_restriction: true 时生效，如 ["kimi"]）
+    # Allowed vendor list (active only when enforce_vendor_restriction is true, e.g., ["kimi"])
+    allowed_vendors: []
+
+    # 默认鉴权方式：auto | bearer | x-api-key | none / Default auth mode: auto | bearer | x-api-key | none
+    auth_mode: auto
+
+    # Anthropic Messages 协议请求头 anthropic-version / Anthropic API version header
+    anthropic_version: "2023-06-01"
+
+    # 慢请求提示阈值秒数 / Slow request hint threshold in seconds
+    slow_request_s: 15
+
+    # 请求等待期间的进度心跳间隔秒数 / Progress heartbeat interval in seconds
+    progress_interval_s: 10
+
+    # 单次响应允许读取的最大字节数 / Max response body bytes per request
+    max_response_bytes: 16777216
+
+    # 旧版报告截断兼容项（新版完整保留证据） / Legacy truncation compat field
+    report_body_limit_chars: 8192
+
+    # 是否继承系统代理环境变量 / Whether to trust system proxy env vars
+    trust_env: false
+
+    # 是否校验 HTTPS TLS 证书 / Whether to verify HTTPS TLS certificates
+    verify_tls: true
+
+    # 报告中显示的执行人名称 / Operator name in reports
+    operator: "本地执行人"
+
+    # 按协议 / 节点键 / 用例键单独覆盖超时秒数 / Per-protocol, per-node, or per-case timeout overrides
+    timeout_overrides: {}
+
+    # 短时写读与参数校验模式（完整测试）默认运行的全部 9 个节点列表
+    # Ordered list of all 9 nodes executed in Full Short-Probe TTL Test
+    enabled_nodes:
+      - msg_cache_ttl              # 节点 1：Messages 非流式 TTL 写入与回读 / Node 1: Messages non-stream TTL write/read
+      - msg_cache_ttl_stream       # 节点 2：Messages 流式 TTL 写入与回读 / Node 2: Messages stream TTL write/read
+      - resp_cache_ttl             # 节点 3：Responses 非流式 TTL 写入与回读 / Node 3: Responses non-stream TTL write/read
+      - resp_cache_ttl_stream      # 节点 4：Responses 流式 TTL 写入与回读 / Node 4: Responses stream TTL write/read
+      - chat_cache_ttl             # 节点 5：Chat 非流式 TTL 写入与回读 / Node 5: Chat non-stream TTL write/read
+      - chat_cache_ttl_stream      # 节点 6：Chat 流式 TTL 写入与回读 / Node 6: Chat stream TTL write/read
+      - msg_cache_ttl_validation   # 节点 7：Messages 缓存非法参数校验 / Node 7: Messages invalid cache param validation
+      - resp_cache_ttl_validation  # 节点 8：Responses 缓存非法参数校验 / Node 8: Responses invalid cache param validation
+      - chat_cache_ttl_validation  # 节点 9：Chat 缓存非法参数校验 / Node 9: Chat invalid cache param validation
+
+  # ----------------------------------------------------------------------------
+  # 2.2 协议缓存参数模板与响应头映射 / Protocol Cache Parameter Templates & Headers
+  # ----------------------------------------------------------------------------
+  # 可在此统一调整三协议发出的缓存控制字段、非法参数构造值与响应头名称，无需改代码。
+  # Customize cache control fields, negative test values, and vendor response header names here.
+  protocol_controls:
+    # TTL 写入与回读请求的用户提示词 / User prompt for TTL write/read probes
+    ttl_user_prompt: "请根据前面的资料，仅回复：缓存写入回读测试。"
+
+    # 非法缓存参数校验请求的用户提示词 / User prompt for cache parameter validation probes
+    validation_user_prompt: "只回复 OK。"
+
+    # 缓存分档写入响应头名称映射（按 TTL 档位） / Cache write response header names per TTL tier
+    header_names:
+      "5m": "msh-usage-cache-write-tokens-5m"  # 5 分钟缓存写入响应头 / 5m cache write header name
+      "1h": "msh-usage-cache-write-tokens-1h"  # 1 小时缓存写入响应头 / 1h cache write header name
+
+    # Anthropic Messages 协议缓存控制参数模板 / Anthropic Messages cache control template
+    messages:
+      # 顶层缓存控制字段名 / Top-level cache control field name
+      control_field: "cache_control"
+      # 合法缓存控制基础对象（运行时自动写入 ttl 字段） / Valid base control object (ttl injected at runtime)
+      valid_control:
+        # 缓存类型（合法值） / Valid cache type
+        type: "ephemeral"
+      # 合法对照请求的默认 TTL 值 / Default TTL value for valid control request
+      control_valid_ttl: "5m"
+      # 负向用例「非法缓存类型」填入的值 / Invalid value for invalid_cache_type case
+      invalid_type_value: "readonly"
+      # 负向用例「非法 TTL」填入的值 / Invalid value for invalid_cache_ttl case
+      invalid_ttl_value: "30M"
+
+    # OpenAI Responses 协议缓存控制参数模板 / OpenAI Responses cache control template
+    responses:
+      # 顶层缓存控制字段名 / Top-level cache control field name
+      control_field: "prompt_cache_options"
+      # 合法缓存控制基础对象（运行时自动写入 ttl 字段） / Valid base control object (ttl injected at runtime)
+      valid_control:
+        # 缓存模式（合法值） / Valid cache mode
+        mode: "implicit"
+      # 合法对照请求的默认 TTL 值 / Default TTL value for valid control request
+      control_valid_ttl: "5m"
+      # 负向用例「非法缓存模式」填入的值 / Invalid value for invalid_cache_mode case
+      invalid_mode_value: "ephemeral"
+      # 负向用例「非法 TTL」填入的值 / Invalid value for invalid_cache_ttl case
+      invalid_ttl_value: "30M"
+
+    # OpenAI Chat Completions 协议缓存控制参数模板 / OpenAI Chat Completions cache control template
+    chat:
+      # 顶层缓存控制字段名 / Top-level cache control field name
+      control_field: "prompt_cache_options"
+      # 合法缓存控制基础对象（运行时自动写入 ttl 字段） / Valid base control object (ttl injected at runtime)
+      valid_control:
+        # 缓存模式（合法值） / Valid cache mode
+        mode: "implicit"
+      # 合法对照请求的默认 TTL 值 / Default TTL value for valid control request
+      control_valid_ttl: "5m"
+      # 负向用例「非法缓存模式」填入的值 / Invalid value for invalid_cache_mode case
+      invalid_mode_value: "ephemeral"
+      # 负向用例「非法 TTL」填入的值 / Invalid value for invalid_cache_ttl case
+      invalid_ttl_value: "30M"
+
+  # ----------------------------------------------------------------------------
+  # 2.3 全部 9 个短时节点的独立参数与判定规则 / Per-Node Parameters & Rules (9 Nodes)
+  # ----------------------------------------------------------------------------
+  nodes:
+    # ==========================================================================
+    # 节点 1：Messages TTL 写入与回读（非流式） / Node 1: Messages Non-Stream TTL
+    # ==========================================================================
+    msg_cache_ttl:
+      # 本节点单独超时秒数（null = 沿用 execution.request_timeout_s） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用 execution.ttl_values） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用 execution.read_delay_s） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用 execution.max_output_tokens） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用 execution.prefix_chars） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值（默认 >= 1 即 > 0） / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值（默认 >= 1 即 > 0） / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（0.0 = 不限制，如 0.9 表示 >= 90%） / Min read/write token ratio (0.0 = disabled)
+        min_read_ratio: 0.0
+        # Messages 5m/1h 分项写入明细与总量一致性及防串档检查模式：enforce | info | off / TTL bucket split consistency check
+        ttl_bucket_split_mode: enforce
+        # Msh 分档写入响应头检查模式（null = 沿用 execution.default_headers_check_mode）：enforce | info | off
+        # Msh response header check mode (null = inherit execution.default_headers_check_mode): enforce | info | off
+        headers_check_mode: null
+        # Messages usage.output_tokens_details.thinking_tokens 检查模式（null = 沿用 vendor_profiles，Kimi 默认 enforce / GLM 默认 off）：enforce | info | off
+        # Messages thinking_tokens check mode (null = inherit vendor_profiles; Kimi=enforce, GLM=off): enforce | info | off
+        thinking_tokens_mode: null
+        # 生成输出预算耗尽（max_tokens）时的判定：ERROR（保留缓存计量并单列）| PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 2：Messages 流式 TTL 写入与回读 / Node 2: Messages Stream TTL
+    # ==========================================================================
+    msg_cache_ttl_stream:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用全局） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用全局） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用全局） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值 / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值 / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（0.0 = 不限制） / Min read/write token ratio (0.0 = disabled)
+        min_read_ratio: 0.0
+        # Messages 5m/1h 分项写入明细与总量一致性检查模式：enforce | info | off / TTL bucket split consistency check
+        ttl_bucket_split_mode: enforce
+        # Msh 分档写入响应头检查模式（null = 沿用全局）：enforce | info | off / Msh header check mode
+        headers_check_mode: null
+        # Messages 流式 usage.output_tokens_details.thinking_tokens 检查模式（null = 沿用 vendor_profiles，Kimi 默认 enforce / GLM 默认 off）：enforce | info | off
+        # Messages stream thinking_tokens check mode (null = inherit vendor_profiles; Kimi=enforce, GLM=off): enforce | info | off
+        thinking_tokens_mode: null
+        # 生成输出预算耗尽时的判定：ERROR | PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 3：Responses TTL 写入与回读（非流式） / Node 3: Responses Non-Stream TTL
+    # ==========================================================================
+    resp_cache_ttl:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用全局） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用全局） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用全局） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值 / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值 / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（0.0 = 不限制） / Min read/write token ratio (0.0 = disabled)
+        min_read_ratio: 0.0
+        # 缓存读写合计不超过总输入（write + read <= input）检查模式：enforce | info | off / Token sum upper-bound check
+        token_sum_bound_mode: enforce
+        # Responses 服务端回显 prompt_cache_options.ttl 一致性检查模式：enforce | info | off / Applied TTL options echo check
+        applied_options_echo_mode: enforce
+        # Msh 分档写入响应头检查模式（null = 沿用全局）：enforce | info | off / Msh header check mode
+        headers_check_mode: null
+        # 生成输出预算耗尽时的判定：ERROR | PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 4：Responses 流式 TTL 写入与回读 / Node 4: Responses Stream TTL
+    # ==========================================================================
+    resp_cache_ttl_stream:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用全局） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用全局） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用全局） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值 / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值 / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（0.0 = 不限制） / Min read/write token ratio (0.0 = disabled)
+        min_read_ratio: 0.0
+        # 缓存读写合计不超过总输入检查模式：enforce | info | off / Token sum upper-bound check
+        token_sum_bound_mode: enforce
+        # Responses 服务端回显 prompt_cache_options.ttl 一致性检查模式：enforce | info | off / Applied TTL options echo check
+        applied_options_echo_mode: enforce
+        # Msh 分档写入响应头检查模式（null = 沿用全局）：enforce | info | off / Msh header check mode
+        headers_check_mode: null
+        # 生成输出预算耗尽时的判定：ERROR | PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 5：Chat TTL 写入与回读（非流式） / Node 5: Chat Non-Stream TTL
+    # ==========================================================================
+    chat_cache_ttl:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用全局） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用全局） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用全局） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值 / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值 / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（1.0 = 要求回读至少覆盖 100% 首轮写入，兼容首轮已命中默认前缀导致 read > write）
+        # Min read/write token ratio (1.0 = require read >= 100% of write; allows read > write when default prefix hit)
+        min_read_ratio: 1.0
+        # 客户严格等值规则兼容性预警（首轮有默认前缀命中导致 read > write 时记 WARN，不影响主判定 PASS）
+        # Warn when read > write (passes scientific check, but customer strict read == write rule may false-fail)
+        warn_customer_strict_read_eq_write: true
+        # 缓存读写合计不超过总输入检查模式：enforce | info | off / Token sum upper-bound check
+        token_sum_bound_mode: enforce
+        # Msh 分档写入响应头检查模式（Chat 响应体不区分 5m/1h，Kimi 显式 TTL 强制 enforce；隐式厂商自动 off）：enforce | info | off
+        # Msh header check mode (Chat body lacks 5m/1h split, so enforce for Kimi explicit TTL; implicit vendors stay off)
+        headers_check_mode: enforce
+        # 生成输出预算耗尽时的判定：ERROR | PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 6：Chat 流式 TTL 写入与回读 / Node 6: Chat Stream TTL
+    # ==========================================================================
+    chat_cache_ttl_stream:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点测试的 TTL 档位列表（null = 沿用全局） / TTL tiers to test (null = inherit)
+      ttl_values: null
+      # 写入与回读间隔秒数（null = 沿用全局） / Write-to-read delay seconds (null = inherit)
+      read_delay_s: null
+      # 最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # 公共前缀字符长度（null = 沿用全局） / Prefix length in chars (null = inherit)
+      prefix_chars: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 期望 HTTP 状态码列表 / Expected HTTP status codes
+        expected_http_status: [200]
+        # usage 缓存计数字段合法性检查模式：enforce | info | off / Usage cache metric validity check mode
+        usage_fields_mode: enforce
+        # 首轮写入缓存检查模式：enforce | info | off / First-round cache write check mode
+        write_check_mode: enforce
+        # 首轮缓存写入最小 Token 阈值 / Minimum cache_write_tokens required on write round
+        min_write_tokens: 1
+        # 回读命中缓存检查模式：enforce | info | off / Second-round cache read check mode
+        read_check_mode: enforce
+        # 回读轮缓存命中最小 Token 阈值 / Minimum cache_read_tokens required on read round
+        min_read_tokens: 1
+        # 回读命中相对首轮写入的最低比例（1.0 = 要求回读至少覆盖 100% 首轮写入，兼容首轮已命中默认前缀导致 read > write）
+        # Min read/write token ratio (1.0 = require read >= 100% of write; allows read > write when default prefix hit)
+        min_read_ratio: 1.0
+        # 客户严格等值规则兼容性预警（首轮有默认前缀命中导致 read > write 时记 WARN，不影响主判定 PASS）
+        # Warn when read > write (passes scientific check, but customer strict read == write rule may false-fail)
+        warn_customer_strict_read_eq_write: true
+        # 缓存读写合计不超过总输入检查模式：enforce | info | off / Token sum upper-bound check
+        token_sum_bound_mode: enforce
+        # Msh 分档写入响应头检查模式（Chat 响应体不区分 5m/1h，Kimi 显式 TTL 强制 enforce；隐式厂商自动 off）：enforce | info | off
+        # Msh header check mode (Chat body lacks 5m/1h split, so enforce for Kimi explicit TTL; implicit vendors stay off)
+        headers_check_mode: enforce
+        # 生成输出预算耗尽时的判定：ERROR | PASS | WARN / Verdict on budget exhaustion
+        on_budget_exhausted: ERROR
+
+    # ==========================================================================
+    # 节点 7：Messages 缓存非法参数校验 / Node 7: Messages Invalid Cache Param Validation
+    # ==========================================================================
+    msg_cache_ttl_validation:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用 execution.validation_max_output_tokens） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 是否要求先通过合法缓存参数对照请求才执行负向用例 / Require passing valid control before running negative cases
+        require_valid_control: true
+        # 合法对照请求的期望 HTTP 状态码列表 / Expected HTTP status codes for valid control request
+        expected_control_status: [200]
+        # 非法参数请求的期望拒绝 HTTP 状态码列表（默认 [400]，可按需扩展为 [400, 422]）
+        # Expected HTTP rejection status codes for invalid parameters (default [400])
+        expected_reject_status: [400]
+        # 结构化错误体（JSON error 对象 + 非空 message）校验模式：enforce | info | off
+        # Structured error body validation mode: enforce | info | off
+        error_body_check_mode: enforce
+        # 错误是否指向具体被修改字段的检查模式（null = 沿用 execution.default_field_name_check_mode）：warn | enforce | info | off
+        # Error field location check mode (null = inherit execution.default_field_name_check_mode): warn | enforce | info | off
+        field_name_check_mode: null
+        # 当错误明确指向其他无关字段时是否直接判 FAIL / Fail immediately if error explicitly blames a different field
+        fail_on_explicit_wrong_field: true
+
+    # ==========================================================================
+    # 节点 8：Responses 缓存非法参数校验 / Node 8: Responses Invalid Cache Param Validation
+    # ==========================================================================
+    resp_cache_ttl_validation:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 是否要求先通过合法缓存参数对照请求才执行负向用例 / Require passing valid control before negative cases
+        require_valid_control: true
+        # 合法对照请求的期望 HTTP 状态码列表 / Expected HTTP status codes for valid control request
+        expected_control_status: [200]
+        # 非法参数请求的期望拒绝 HTTP 状态码列表 / Expected HTTP rejection status codes for invalid parameters
+        expected_reject_status: [400]
+        # 结构化错误体校验模式：enforce | info | off / Structured error body validation mode
+        error_body_check_mode: enforce
+        # 错误字段定位检查模式（null = 沿用全局）：warn | enforce | info | off / Error field location check mode
+        field_name_check_mode: null
+        # 当错误明确指向其他无关字段时是否直接判 FAIL / Fail immediately if error explicitly blames a different field
+        fail_on_explicit_wrong_field: true
+
+    # ==========================================================================
+    # 节点 9：Chat 缓存非法参数校验 / Node 9: Chat Invalid Cache Param Validation
+    # ==========================================================================
+    chat_cache_ttl_validation:
+      # 本节点单独超时秒数（null = 沿用全局） / Node-level timeout override (null = inherit)
+      timeout_s: null
+      # 本节点最大输出 Token（null = 沿用全局） / Max output tokens (null = inherit)
+      max_output_tokens: null
+      # ---- 判定规则与判定值 / Judgment Rules & Thresholds ----
+      rules:
+        # 是否要求先通过合法缓存参数对照请求才执行负向用例 / Require passing valid control before running negative cases
+        require_valid_control: true
+        # 是否增加 1h 合法正向对照（共 4 请求：5m 对照 -> 非法 mode -> 1h 对照 -> 非法 ttl，沿用短 prompt）
+        # Include a 1h valid control request (4 requests total: 5m valid -> invalid mode -> 1h valid -> invalid ttl)
+        include_1h_control: true
+        # 合法对照请求的期望 HTTP 状态码列表 / Expected HTTP status codes for valid control request
+        expected_control_status: [200]
+        # 非法参数请求的期望拒绝 HTTP 状态码列表 / Expected HTTP rejection status codes for invalid parameters
+        expected_reject_status: [400]
+        # 结构化错误体校验模式：enforce | info | off / Structured error body validation mode
+        error_body_check_mode: enforce
+        # 错误字段定位检查模式（null = 沿用全局，默认 enforce）：warn | enforce | info | off / Error field location check mode
+        field_name_check_mode: null
+        # 当错误明确指向其他无关字段时是否直接判 FAIL / Fail immediately if error explicitly blames a different field
+        fail_on_explicit_wrong_field: true
+
+  # ----------------------------------------------------------------------------
+  # 2.4 二级模式：真实 TTL 存活、过期与命中续期验证 (ttl_lifetime.py)
+  # Section 2.4 Secondary Mode: Real-Time TTL Retention, Expiration & Renewal
+  # ----------------------------------------------------------------------------
+  lifetime:
+    # 是否仅预览执行计划与预计请求量（原交互项「是否只查看计划与请求量」）：true = 仅预览不发请求 | false = 实际运行
+    # Preview plan only without sending requests (replaces interactive --dry-run prompt): true | false
+    dry_run: false
+
+    # 验证协议列表（原交互项「验证协议」）：可选 chat、messages / Protocols to verify: chat, messages
+    protocols:
+      - chat      # OpenAI Chat Completions 协议 / OpenAI Chat Completions protocol
+      - messages  # Anthropic Messages 协议 / Anthropic Messages protocol
+
+    # 验证 TTL 档位列表（原交互项「缓存 TTL」）：可选 5m、1h / TTL tiers to verify: 5m, 1h
+    ttls:
+      - "5m"  # 5 分钟真实存活、过期与续期（约 8 分钟） / 5m real survival, expiry & renewal (~8 min)
+      - "1h"  # 1 小时真实存活、过期与续期（约 65 分钟） / 1h real survival, expiry & renewal (~65 min)
+
+    # 传输方式（原交互项「传输方式」）：both（流式+非流式）| non-stream（仅非流式）| stream（仅流式）
+    # Transport stream mode: both | non-stream | stream
+    stream_mode: both
+
+    # 同时在途请求上限（原交互项「同时在途请求上限」，整数 1–16；等待期间不占并发槽）
+    # Max concurrent in-flight HTTP requests (integer 1–16; idle waiting does not occupy slots)
+    concurrency: 4
+
+    # 冷写请求完成后到基线回读之间的等待秒数 / Delay in seconds between cold write and baseline read
+    baseline_delay_s: 1
+
+    # 长时间等待期间的终端心跳打印间隔秒数 / Heartbeat status print interval during waits (seconds)
+    heartbeat_interval_s: 30
+
+    # 各 TTL 档位的观测时间窗口定义（单位：秒） / Observation schedule windows per TTL tier (seconds)
+    ttl_windows:
+      # 5 分钟 TTL 观测窗口 / 5-minute TTL observation windows
+      "5m":
+        # 声明的缓存有效期秒数 / Declared TTL duration in seconds
+        ttl_seconds: 300
+        # 到期前存活检查偏移秒数（默认 240s = 4 分钟） / Pre-expiry survival check offset (default 240s = 4m)
+        before_expiry_offset_s: 240
+        # 闲置后过期检查偏移秒数（默认 420s = 7 分钟） / Post-expiry check offset (default 420s = 7m)
+        after_expiry_offset_s: 420
+        # 续期组第 1 次命中偏移秒数（默认 240s = 4 分钟） / Renewal first hit offset (default 240s = 4m)
+        renewal_first_offset_s: 240
+        # 续期组第 2 次命中偏移秒数（默认 480s = 8 分钟） / Renewal second hit offset (default 480s = 8m)
+        renewal_second_offset_s: 480
+
+      # 1 小时 TTL 观测窗口 / 1-hour TTL observation windows
+      "1h":
+        # 声明的缓存有效期秒数 / Declared TTL duration in seconds
+        ttl_seconds: 3600
+        # 超过 5 分钟仍存活检查偏移秒数（默认 420s = 7 分钟，排除 1h 退化为 5m） / Beyond-5m survival offset (default 420s)
+        beyond_5m_offset_s: 420
+        # 区分 5m 的边界秒数（默认 300s） / Lower bound separating 1h from 5m (default 300s)
+        beyond_5m_threshold_s: 300
+        # 到期前存活检查偏移秒数（默认 3300s = 55 分钟） / Pre-expiry survival check offset (default 3300s = 55m)
+        before_expiry_offset_s: 3300
+        # 闲置后过期检查偏移秒数（默认 3900s = 65 分钟） / Post-expiry check offset (default 3900s = 65m)
+        after_expiry_offset_s: 3900
+        # 续期组第 1 次命中偏移秒数（默认 3300s = 55 分钟） / Renewal first hit offset (default 3300s = 55m)
+        renewal_first_offset_s: 3300
+        # 续期组第 2 次命中偏移秒数（默认 3900s = 65 分钟） / Renewal second hit offset (default 3900s = 65m)
+        renewal_second_offset_s: 3900
+
+    # ---- 真实时效判定规则与阈值 / Real-Time Lifetime Judgment Rules & Thresholds ----
+    rules:
+      # Msh 分档响应头要求（原交互项「是否允许缺少 Msh 分档响应头」）：
+      #   enforce（默认）：缺少分档响应头判 FAIL；
+      #   info           ：允许缺头，仅记录证据不足（等效原 --allow-missing-headers）；
+      #   off            ：关闭响应头检查。
+      # Msh header requirement mode (replaces --allow-missing-headers): enforce | info | off
+      headers_check_mode: enforce
+
+      # 存活 / 基线 / 续期判定：缓存读命中量相对初始写入量的最低比例（默认 0.9 即 90%）
+      # Survival/baseline/renewal hit ratio: cache_read_tokens >= baseline_write * min_hit_ratio
+      min_hit_ratio: 0.9
+
+      # 存活 / 基线 / 续期命中时，是否要求新写入 Token 必须为 0 / Require cache_write_tokens == 0 on cache hit
+      require_zero_write_on_hit: true
+
+      # 闲置过期判定：重新写入量相对初始写入量的最低比例（默认 0.9 即 90%）
+      # Expiry rewrite ratio: cache_write_tokens >= baseline_write * min_rewrite_ratio
+      min_rewrite_ratio: 0.9
+
+      # 闲置过期判定时，是否要求缓存读命中 Token 必须为 0 / Require cache_read_tokens == 0 on expiry
+      require_zero_read_on_expiry: true
+
+      # 冷写建立基线时，是否要求缓存读命中为 0（防跨运行前缀污染） / Require cache_read_tokens == 0 on cold write
+      require_zero_read_on_cold_write: true
+
+      # 单调时钟与墙钟最大允许漂移秒数（超过表示电脑休眠或时钟跳变，判 INCONCLUSIVE）
+      # Max wall-vs-monotonic clock skew in seconds before marking INCONCLUSIVE
+      max_clock_skew_s: 5.0
+
+      # 定时观测响应完成相对计划时点的最大迟延秒数（超过判 INCONCLUSIVE）
+      # Max allowed response completion lag past planned schedule in seconds
+      max_completion_lag_s: 30.0
+
+  # ----------------------------------------------------------------------------
+  # 2.5 厂商差异化缓存 TTL 适配档位 / Per-Vendor Cache TTL Adaptation Profiles
+  # ----------------------------------------------------------------------------
+  # 不同模型厂商官方缓存机制不同：
+  #   - Kimi（K3 / K3.1 Pro 等）支持显式 5m/1h TTL 参数、独立缓存写入计量、Msh 分档头及非法参数 HTTP 400 校验；
+  #   - GLM（GLM-5.3 / GLM-5 等）与 DeepSeek（V4 / V3 等）均为全自动隐式前缀缓存，无显式 TTL 参数与 cache_write_tokens。
+  # 运行时按通道厂商自动匹配以下档位，确保各厂商均按真实官方契约准确评测而不误报。
+  # Vendor-adapted profiles ensure Kimi runs explicit 5m/1h TTL contracts while GLM/DeepSeek run implicit cache retention probes.
+  vendor_profiles:
+    # ==========================================================================
+    # 厂商档位 1：Kimi（Moonshot）— 显式 5m / 1h TTL 契约模式
+    # Vendor Profile 1: Kimi (Moonshot) — Explicit 5m / 1h TTL Contract Mode
+    # ==========================================================================
+    kimi:
+      # 菜单与报告中显示的厂商档位名称 / Display label shown in launcher menu and reports
+      label: "Kimi（K3 / K3.1 Pro / Pro Highspeed · 显式 5m/1h TTL 契约）"
+      # 缓存评测模式：explicit_ttl（显式 TTL 写入/回读/分档/非法参数校验）| implicit_retention（隐式自动缓存留存探测）
+      # Cache evaluation mode: explicit_ttl | implicit_retention
+      cache_mode: explicit_ttl
+      # 适配的模型示例说明 / Applicable model examples
+      applicable_models:
+        - "kimi-k3"
+        - "kimi-k3.1-pro"
+        - "kimi-k3.1-pro-highspeed"
+        - "moonshot-*"
+      # 请求体是否注入 protocol_controls 中定义的顶层 cache_control / prompt_cache_options 参数
+      # Whether to inject top-level cache_control / prompt_cache_options into request payloads
+      inject_cache_control: true
+      # 短时写读节点默认测试的 TTL 档位列表 / TTL tiers probed in short write/read nodes
+      ttl_values:
+        - "5m"
+        - "1h"
+      # 是否执行后 3 个非法缓存参数 HTTP 400 校验节点（false 则自动 SKIP 不误报）
+      # Whether to run the 3 invalid-parameter HTTP 400 validation nodes (false = auto SKIP)
+      supports_validation: true
+      # 是否要求首轮响应返回独立缓存写入计数（cache_write_tokens / cache_creation_input_tokens）
+      # Whether to require separate cache write token accounting on write rounds
+      require_write_tokens: true
+      # Responses 协议是否校验服务端回显 prompt_cache_options.ttl / Whether to verify prompt_cache_options echo on Responses
+      check_applied_options_echo: true
+      # 厂商级 Msh 分档响应头检查模式覆盖（null = 沿用各节点设定：Chat 节点默认 enforce，Messages/Responses 响应体已有分档/回显默认 info）：enforce | info | off
+      # Vendor-level override for Msh header checks (null = inherit per-node setting: Chat enforces, Messages/Responses use body split/echo): enforce | info | off
+      headers_check_mode: null
+      # Messages 协议 usage.output_tokens_details.thinking_tokens 校验模式（Kimi K3/K3.1 默认开启思考，官方每轮必返该字段；允许合法值 0，缺失判 FAIL）
+      # Messages thinking_tokens check mode (Kimi K3/K3.1 always return this field; 0 is allowed, missing fails): enforce | info | off
+      thinking_tokens_mode: enforce
+      # 隐式模式下的最低短时回读命中比例（显式模式下为 0.0，改由节点 rules.min_read_ratio 控制）
+      # Minimum short-probe read ratio in implicit mode (0.0 in explicit mode; governed by node rules)
+      implicit_read_min_ratio: 0.0
+      # 真实时效验证模式：explicit_ttl（按 5m/1h 存活+过期+续期窗口判定）| implicit_retention（按时间梯度实测留存曲线）
+      # Real-time lifetime mode: explicit_ttl | implicit_retention
+      lifetime_mode: explicit_ttl
+      # 隐式留存梯度观测时间点秒数（显式模式不使用，留空） / Retention probe offsets in seconds (unused in explicit mode)
+      retention_probe_offsets_s: []
+      # 隐式留存判定单点仍存活的最低命中比例 / Min hit ratio to consider implicit cache alive at an offset
+      retention_hit_ratio: 0.9
+      # 隐式留存最低必须存活秒数门槛（0 = 仅实测观察不强判过期） / Min survival duration threshold in seconds (0 = observe only)
+      retention_min_survive_offset_s: 0
+      # 厂商适配说明（展示在启动器菜单与报告中） / Adaptation note shown in menus and reports
+      note: "Kimi 官方对 kimi-k3、kimi-k3.1-pro、kimi-k3.1-pro-highspeed 等 K3 系列均支持显式 5m/1h TTL、独立缓存写入计量、Msh 分档响应头及非法参数 400 校验。"
+
+    # ==========================================================================
+    # 厂商档位 2：智谱 GLM — 隐式自动缓存留存探测模式
+    # Vendor Profile 2: Zhipu GLM — Implicit Automatic Cache Retention Mode
+    # ==========================================================================
+    glm:
+      # 菜单与报告中显示的厂商档位名称 / Display label shown in launcher menu and reports
+      label: "智谱 GLM（GLM-5.3 / GLM-5 等 · 隐式自动缓存留存探测）"
+      # 缓存评测模式：implicit_retention（干净前缀冷写+短时回读，不要求 cache_write_tokens）
+      # Cache evaluation mode: implicit_retention (clean prefix cold-write + warm-read)
+      cache_mode: implicit_retention
+      # 适配的模型示例说明 / Applicable model examples
+      applicable_models:
+        - "glm-5.3"
+        - "glm-5"
+        - "glm-4.x"
+        - "ZhipuAi/GLM-*"
+      # 不注入 Kimi 专有 prompt_cache_options 或顶层 cache_control.ttl，测真实隐式自动缓存
+      # Do not inject foreign prompt_cache_options or top-level cache_control.ttl
+      inject_cache_control: false
+      # 短时探针仅测 1 组干净隐式前缀（冷写 + 短时回读 = 2 请求/节点） / Single implicit tier per node
+      ttl_values:
+        - "implicit"
+      # GLM 官方无显式 TTL 非法参数 400 拒绝契约，自动跳过后 3 个校验节点避免误报
+      # GLM has no explicit TTL rejection contract; auto-SKIP validation nodes to avoid false failures
+      supports_validation: false
+      # GLM 官方响应不返回 cache_write_tokens，以首轮总输入作为分母基线 / Do not require cache_write_tokens
+      require_write_tokens: false
+      # GLM Responses 不回显 Kimi prompt_cache_options / Skip prompt_cache_options echo check
+      check_applied_options_echo: false
+      # 关闭 Kimi 专属 Msh 响应头检查 / Disable Kimi-specific Msh header checks
+      headers_check_mode: off
+      # 智谱官方 Messages 响应不返回 output_tokens_details.thinking_tokens，默认关闭以免误报 / Disable thinking_tokens check for GLM
+      thinking_tokens_mode: off
+      # 短时回读最低缓存命中率（cache_read_tokens / 首轮总输入 >= 0.5，可按需调整如 0.8）
+      # Min short-probe hit ratio (cache_read_tokens / cold total input >= 0.5)
+      implicit_read_min_ratio: 0.5
+      # 真实时效验证模式：implicit_retention（按配置时间梯度实测隐式缓存真实留存时长与衰减点）
+      # Real-time lifetime mode: implicit_retention (empirical survival probing across configured offsets)
+      lifetime_mode: implicit_retention
+      # 隐式留存实测时间梯度（单位：秒，默认 1 分钟 / 3 分钟 / 5 分钟 / 10 分钟，每点独立前缀）
+      # Empirical retention probe offsets in seconds (default 1m, 3m, 5m, 10m; independent prefix each)
+      retention_probe_offsets_s:
+        - 60
+        - 180
+        - 300
+        - 600
+      # 某观测时间点判定「仍存活」的最低缓存读命中率（cache_read_tokens / baseline_input）
+      # Minimum hit ratio to classify cache as survived at an observation offset
+      retention_hit_ratio: 0.5
+      # 要求至少存活的最低秒数门槛（如 60 表示 1 分钟内必须命中才 PASS，超过该秒数的点仅实测记录存活/衰减）
+      # Minimum survival offset required to PASS (offsets beyond this are empirically recorded without false FAIL)
+      retention_min_survive_offset_s: 60
+      # 厂商适配说明 / Adaptation note shown in menus and reports
+      note: "GLM 官方采用全自动隐式前缀缓存，不支持手动指定 TTL，响应仅返回 cached_tokens / cache_read_input_tokens；短时探测校验隐式命中，长时模式实测留存时长。"
+
+    # ==========================================================================
+    # 厂商档位 3：DeepSeek — 隐式自动磁盘缓存留存探测模式
+    # Vendor Profile 3: DeepSeek — Implicit Disk Cache Retention Mode
+    # ==========================================================================
+    deepseek:
+      # 菜单与报告中显示的厂商档位名称 / Display label shown in launcher menu and reports
+      label: "DeepSeek（V4 / V3 / R1 等 · 隐式磁盘缓存留存探测）"
+      # 缓存评测模式：implicit_retention / Cache evaluation mode: implicit_retention
+      cache_mode: implicit_retention
+      # 适配的模型示例说明 / Applicable model examples
+      applicable_models:
+        - "deepseek-v4-pro"
+        - "deepseek-flash"
+        - "deepseek-v4*"
+        - "deepseek-chat"
+        - "deepseek-reasoner"
+      # 不注入显式缓存控制参数（DeepSeek 原生不支持，Anthropic 兼容层会忽略） / Do not inject explicit cache control
+      inject_cache_control: false
+      # 短时探针仅测 1 组干净隐式前缀（冷写 + 短时回读 = 2 请求/节点） / Single implicit tier per node
+      ttl_values:
+        - "implicit"
+      # DeepSeek 官方无显式 TTL 非法参数拒绝契约，自动跳过后 3 个校验节点 / Auto-SKIP invalid TTL validation nodes
+      supports_validation: false
+      # DeepSeek 无 cache_write_tokens（Messages 兼容层恒为 0），不强制校验写入字段 / Do not require cache_write_tokens
+      require_write_tokens: false
+      # 不校验 Responses prompt_cache_options 回显 / Skip prompt_cache_options echo check
+      check_applied_options_echo: false
+      # 关闭 Kimi 专属 Msh 响应头检查 / Disable Kimi-specific Msh header checks
+      headers_check_mode: off
+      # DeepSeek 官方 Messages 实测返回 output_tokens_details.thinking_tokens，默认 info 仅观察（可按需改 enforce） / Observational check for DeepSeek
+      thinking_tokens_mode: info
+      # 短时回读最低缓存命中率（兼容 prompt_cache_hit_tokens / cached_tokens / cache_read_input_tokens）
+      # Min short-probe hit ratio (supports prompt_cache_hit_tokens, cached_tokens, cache_read_input_tokens)
+      implicit_read_min_ratio: 0.5
+      # 真实时效验证模式：implicit_retention（适配磁盘缓存长留存特性，实测留存曲线）
+      # Real-time lifetime mode: implicit_retention (empirical survival probing for disk cache)
+      lifetime_mode: implicit_retention
+      # 隐式留存实测时间梯度（单位：秒，默认 1 分钟 / 5 分钟 / 15 分钟 / 30 分钟）
+      # Empirical retention probe offsets in seconds (default 1m, 5m, 15m, 30m)
+      retention_probe_offsets_s:
+        - 60
+        - 300
+        - 900
+        - 1800
+      # 某观测时间点判定「仍存活」的最低缓存读命中率 / Min hit ratio to classify cache as survived
+      retention_hit_ratio: 0.5
+      # 要求至少存活的最低秒数门槛（默认 60 秒） / Min survival offset required to PASS (default 60s)
+      retention_min_survive_offset_s: 60
+      # 厂商适配说明 / Adaptation note shown in menus and reports
+      note: "DeepSeek 官方采用全自动磁盘前缀缓存（通常保留数小时至数天），无显式 TTL 参数且写入字段恒为 0；短时探测校验隐式命中，长时模式实测各梯度留存率。"
+
+    # ==========================================================================
+    # 厂商档位 4：小米 MiMo — 隐式自动前缀缓存留存探测模式
+    # Vendor Profile 4: Xiaomi MiMo — Implicit Automatic Prefix Cache Retention Mode
+    # ==========================================================================
+    mimo:
+      # 菜单与报告中显示的厂商档位名称 / Display label shown in launcher menu and reports
+      label: "小米 MiMo（MiMo-V2.6-Pro / Ultraspeed / Flash · 隐式自动前缀缓存留存探测）"
+      # 缓存评测模式：implicit_retention（干净前缀冷写+短时回读，不要求 cache_write_tokens）
+      # Cache evaluation mode: implicit_retention (clean prefix cold-write + warm-read)
+      cache_mode: implicit_retention
+      # 适配的模型示例说明 / Applicable model examples
+      applicable_models:
+        - "mimo-v2.6-pro"
+        - "mimo-v2.6-pro-ultraspeed"
+        - "mimo-v2.6-flash"
+        - "mimo-*"
+      # 不注入显式缓存控制参数（MiMo 官方采用自动前缀匹配，无需手动指定 TTL） / Do not inject explicit cache control
+      inject_cache_control: false
+      # 短时探针仅测 1 组干净隐式前缀（冷写 + 短时回读 = 2 请求/节点） / Single implicit tier per node
+      ttl_values:
+        - "implicit"
+      # MiMo 官方无显式 TTL 非法参数 400 拒绝契约，自动跳过后 3 个校验节点避免误报 / Auto-SKIP invalid TTL validation nodes
+      supports_validation: false
+      # MiMo 官方不返回独立 cache_write_tokens，以首轮总输入作为分母基线 / Do not require cache_write_tokens
+      require_write_tokens: false
+      # 不校验 Responses prompt_cache_options 回显 / Skip prompt_cache_options echo check
+      check_applied_options_echo: false
+      # 关闭 Kimi 专属 Msh 响应头检查 / Disable Kimi-specific Msh header checks
+      headers_check_mode: off
+      # 小米 MiMo 官方 Messages 响应不强制要求 output_tokens_details.thinking_tokens，默认关闭以免误报 / Disable Messages thinking_tokens check for MiMo
+      thinking_tokens_mode: off
+      # 短时回读最低缓存命中率（兼容 Chat cached_tokens / Responses cached_tokens / Messages cache_read_input_tokens）
+      # Min short-probe hit ratio across Chat/Responses/Messages implicit cache usage fields
+      implicit_read_min_ratio: 0.5
+      # 真实时效验证模式：implicit_retention（按配置时间梯度实测隐式前缀缓存留存时长）
+      # Real-time lifetime mode: implicit_retention (empirical survival probing across configured offsets)
+      lifetime_mode: implicit_retention
+      # 隐式留存实测时间梯度（单位：秒，默认 1 分钟 / 3 分钟 / 5 分钟 / 10 分钟，每点独立前缀）
+      # Empirical retention probe offsets in seconds (default 1m, 3m, 5m, 10m; independent prefix each)
+      retention_probe_offsets_s:
+        - 60
+        - 180
+        - 300
+        - 600
+      # 某观测时间点判定「仍存活」的最低缓存读命中率 / Min hit ratio to classify cache as survived
+      retention_hit_ratio: 0.5
+      # 要求至少存活的最低秒数门槛（默认 60 秒） / Min survival offset required to PASS (default 60s)
+      retention_min_survive_offset_s: 60
+      # 厂商适配说明 / Adaptation note shown in menus and reports
+      note: "小米 MiMo V2.6 官方采用全自动隐式前缀缓存（Chat/Responses 返回 cached_tokens，Messages 返回 cache_read_input_tokens），无显式 5m/1h TTL 参数；短时探测校验隐式命中，长时模式实测留存时长。"
+
+    # ==========================================================================
+    # 厂商档位 5：通用 / 未知厂商兜底模式
+    # Vendor Profile 5: Generic / Unknown Vendor Fallback Mode
+    # ==========================================================================
+    generic:
+      # 菜单与报告中显示的厂商档位名称 / Display label shown in launcher menu and reports
+      label: "通用模型（默认隐式缓存留存探测；支持显式 TTL 可设 vendor_profile: kimi）"
+      # 缓存评测模式：implicit_retention / Cache evaluation mode: implicit_retention
+      cache_mode: implicit_retention
+      # 适配的模型示例说明 / Applicable model examples
+      applicable_models:
+        - "*"
+      # 默认不注入厂商专有缓存控制字段 / Do not inject vendor-specific cache controls by default
+      inject_cache_control: false
+      # 短时探针默认按隐式前缀探测 / Single implicit tier per node
+      ttl_values:
+        - "implicit"
+      # 默认跳过显式非法参数校验（未知厂商不一定实现 Kimi 400 校验） / Skip explicit validation by default
+      supports_validation: false
+      # 默认不要求 cache_write_tokens / Do not require cache_write_tokens by default
+      require_write_tokens: false
+      # 默认不校验 Responses 回显 / Skip prompt_cache_options echo check
+      check_applied_options_echo: false
+      # 默认关闭 Msh 响应头检查 / Disable Msh header checks by default
+      headers_check_mode: off
+      # 未知厂商默认关闭 Messages thinking_tokens 强制校验 / Disable Messages thinking_tokens check for generic vendor
+      thinking_tokens_mode: off
+      # 短时回读最低缓存命中率 / Min short-probe hit ratio
+      implicit_read_min_ratio: 0.5
+      # 真实时效验证模式：implicit_retention / Real-time lifetime mode: implicit_retention
+      lifetime_mode: implicit_retention
+      # 隐式留存实测时间梯度（默认 1 分钟 / 3 分钟 / 5 分钟） / Retention probe offsets (default 1m, 3m, 5m)
+      retention_probe_offsets_s:
+        - 60
+        - 180
+        - 300
+      # 判定存活的最低缓存读命中率 / Min hit ratio to classify cache as survived
+      retention_hit_ratio: 0.5
+      # 要求至少存活的最低秒数门槛（默认 60 秒） / Min survival offset required to PASS
+      retention_min_survive_offset_s: 60
+      # 厂商适配说明 / Adaptation note shown in menus and reports
+      note: "未知厂商默认按隐式自动缓存留存方式探测；若目标网关/模型完整实现显式 5m/1h TTL，可在 cache_ttl.execution.vendor_profile 设为 kimi。"
+
+

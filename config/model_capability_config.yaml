@@ -1,0 +1,580 @@
+# ==============================================================================
+# Kimi K3.1 专项能力测试 · 统一配置文件
+# Kimi K3.1 Specialized Capability Tests - Unified Configuration
+# ==============================================================================
+# 说明 / Overview:
+#   本文件管理 Kimi K3.1 专项能力测试（15 个去重核心节点，适用 K3.1 Pro / Pro Highspeed）
+#   的全部执行参数、节点开关、提示词、离线多模态素材路径与判定阈值。
+#   This file manages all execution defaults, node switches, prompts, offline multimodal
+#   asset paths, and judgment rules for the 15-node Kimi K3.1 Specialized Capability Suite.
+#
+# 重要说明 / Important Notes:
+#   - 命令行参数（CLI flags）优先级：CLI 参数 > 本配置文件 > 内置兜底默认值。
+#     CLI flag override precedence: CLI flags > this config file > built-in defaults.
+#   - 通用判定模式 (mode) 枚举说明 / Common judgment rule mode enum values:
+#       enforce : 强校验（不满足则判 FAIL）/ Enforced (determines PASS/FAIL)
+#       warn    : 警告记录（记 WARN，严格模式下可升级为 FAIL）/ Warning (may escalate in strict mode)
+#       info    : 仅行为观察（记 INFO，不影响 PASS/FAIL）/ Informational observation only
+#       off     : 关闭该项校验或跳过该步骤 / Disabled or skipped
+# ==============================================================================
+
+# 配置文件结构版本号（内部格式校验用，请勿随意修改） / Config schema version (for internal validation)
+schema_version: 2
+
+# ==============================================================================
+# 全局公共默认参数（被下方各套件 execution 段继承，各套件可按需覆盖）
+# Global Shared Defaults (inherited by each suite's execution section; overridable per suite)
+# ==============================================================================
+global:
+  # 默认 Chat Completions 接口路径（通道未配置完整 protocols.chat.url 时生效） / Default Chat Completions endpoint path
+  chat_path: /v1/chat/completions
+  # 默认单次请求超时秒数 / Default per-request HTTP timeout in seconds
+  request_timeout_s: 300
+  # 默认是否启用严格判定模式（false=常规口径；true=将 warn 项与严格格式断言升级为强校验） / Enable strict judgment mode by default (false=normal, true=strict)
+  strict_mode: false
+  # 默认单节点失败后的推进策略：continue（继续后续节点）| stop（遇失败即停） / Behavior on node failure: continue | stop
+  on_failure: continue
+  # 默认相邻请求间隔秒数（>= 0，用于平滑请求速率） / Default inter-request delay in seconds (>= 0)
+  interval_s: 0.0
+  # 默认是否校验 HTTPS TLS 证书 / Verify HTTPS TLS certificates by default
+  verify_tls: true
+  # 默认是否继承系统代理环境变量（HTTP_PROXY / HTTPS_PROXY）；false 表示直连 / Trust system proxy env vars (false = direct)
+  trust_env: false
+  # 报告中默认展示的执行人名称 / Default operator display name shown in reports
+  operator: "本地执行人"
+  # 离线多模态测试素材默认路径（相对 app/ 目录或绝对路径，纯离线 Base64 发送） / Default offline multimodal asset paths (sent as Base64)
+  multimodal_assets:
+    # 单图 OCR 与视觉计数测试图（含清晰文字 CODE: 7394 与 3 个红色方块） / Single-image OCR & counting test card (CODE: 7394 + 3 red squares)
+    vision_ocr_card: assets/vision_ocr_card.png
+    # 多图对比测试图 A（ITEM A, PRICE: 120, 绿色圆形） / Multi-image comparison card A (ITEM A, PRICE: 120, green circle)
+    vision_compare_a: assets/vision_compare_a.png
+    # 多图对比测试图 B（ITEM B, PRICE: 350, 红色三角形） / Multi-image comparison card B (ITEM B, PRICE: 350, red triangle)
+    vision_compare_b: assets/vision_compare_b.png
+    # 轻量离线视频测试样本（约 60KB MP4） / Lightweight offline video test sample (~60KB MP4)
+    video_sample: assets/video_sample.mp4
+
+# ==============================================================================
+# Kimi K3.1 专项能力测试 (kimi_k3_1 · 15 个去重节点)
+# Kimi K3.1 Specialized Capability Tests (kimi_k3_1 · 15 Deduplicated Nodes)
+# ==============================================================================
+kimi_k3_1:
+  # 变体元信息与官方规范出处 / Variant metadata & official specification sources
+  variant_info:
+    # 变体标识 / Variant identifier
+    variant: kimi-k3.1
+    # 变体显示名称 / Variant display title
+    title: "Kimi K3.1 专项能力测试"
+    # 官方规范范围说明 / Official specification scope summary
+    scope: "Kimi K3.1 Pro / Pro Highspeed（MoonViT-V2 原生多模态 · 强 Agent 工具闭环 · 订单状态更新 · 极小预算截断回归 · 已去除重复节点与重复 TTL）"
+    # 官方参考文档列表 / Official documentation URLs
+    docs:
+      - "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart"
+      - "https://platform.kimi.ai/docs/api/models-overview"
+      - "https://platform.kimi.ai/docs/guide/use-tool-choice"
+      - "https://platform.kimi.ai/docs/guide/use-dynamic-tool-loading"
+
+  # 2.1 执行控制参数 / Execution control parameters
+  execution:
+    # 是否启用严格判定（原交互项；true 时收紧格式精确匹配与拒绝字段定位要求） / Strict judgment mode
+    strict_mode: false
+    # 单次请求超时秒数 / Per-request HTTP timeout in seconds
+    request_timeout_s: 300
+    # 节点失败后的推进策略：continue | stop / On-failure policy
+    on_failure: continue
+    # 请求间等待秒数 / Delay between requests in seconds
+    interval_s: 0.0
+    # 默认输出 Token 安全上限 / Default output token cap
+    default_max_completion_tokens: 8192
+    # 附加到每次请求的默认请求头 / Default extra HTTP headers
+    extra_headers: {}
+    # 完整测试默认按顺序执行的 15 个去重节点 / Ordered 15 deduplicated nodes for Full Test
+    enabled_nodes:
+      - reasoning_effort            # 节点 1：思考强度双样本×(三档×3 + 缺省×1)=20 次精确答案 / Node 1: reasoning_effort (2 samples x 10 runs)
+      - streaming_final_answer      # 节点 2：流式与非流式最终答案各 3 次 / Node 2: Streaming & non-streaming final answer (3x each)
+      - json_mode                   # 节点 3：JSON Mode（json_object） / Node 3: JSON Mode
+      - structured_output           # 节点 4：订单严格 Schema（流式/非流式 + 精确值） / Node 4: Strict order schema (stream/nonstream)
+      - partial_mode                # 节点 5：Partial Mode 双前缀续写 / Node 5: Partial Mode dual prefix continuation
+      - tool_choice                 # 节点 6：tool_choice 控制与指定函数负向边界 / Node 6: tool_choice control & specified negative
+      - tool_loop                   # 节点 7：流式 + 非流式工具结果回传闭环 / Node 7: Stream + non-stream tool loop
+      - dynamic_tools               # 节点 8：动态注入工具（合并去重：required + auto + low 非流式对照） / Node 8: Deduplicated dynamic tools
+      - fixed_params_negative       # 节点 9：固定采样参数反向边界（5 项） / Node 9: Fixed sampling parameter negative bounds
+      - multiturn_reasoning         # 节点 10：多轮 reasoning_content 完整回传与丢弃观察 / Node 10: Multi-turn reasoning passback & drop
+      - multiturn_order_state       # 节点 11：K3.1 多轮订单状态更新 + JSON 精确值 / Node 11: Multi-turn order state update
+      - stop_sequence               # 节点 12：stop 停止词遵循 / Node 12: Stop sequence adherence
+      - regression_budget_truncation # 节点 13：K3.1 极小输出预算截断回归（1/5/32） / Node 13: Small budget truncation regression
+      - thinking_field_compat       # 节点 14：不支持 thinking 字段多场景兼容观察 / Node 14: Unsupported thinking field observation
+      - multimodal_vision_video     # 节点 15：MoonViT-V2 原生多模态（单图 + 多图 + 视频） / Node 15: Native multimodal (image + multi-image + video)
+
+  # 2.2 各节点独立参数、判定规则与判定值 / Per-node parameters, judgment rules & thresholds
+  nodes:
+    # 节点 1：思考强度双样本 × (三档×3 + 缺省×1) = 20 次 / Node 1: reasoning_effort (2 samples x 10 runs)
+    reasoning_effort:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "思考强度三档与缺省（双样本共 20 次精确答案验证）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "两套推理题各跑 low/high/max×3 + 缺省×1，共 20 次独立精确校验"
+      # 节点图标 / Node icon
+      icon: "🧠"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 8192
+      # 思考强度档位列表 / Tested reasoning_effort tiers
+      efforts: ["low", "high", "max", null]
+      # 每个显式档位的采样轮数（缺省档固定 1 轮，单样本共 10 次） / Repeats per explicit tier (10 runs per sample)
+      repeats_per_effort: 3
+      # 题目样本列表（每套样本独立执行 low×3 + high×3 + max×3 + 缺省×1，可按需增减） / Question sample list (each runs full effort matrix)
+      samples:
+        - id: algebra_114  # 样本 1 唯一键 / Sample 1 unique key
+          # 样本显示标签 / Sample display label
+          label: "样本1/114"
+          # 样本 1 题目提示词（二元方程推理） / Sample 1 prompt text (linear algebra)
+          prompt: "已知两个正整数之和为 50，之差为 14，求较大数的 3 倍加上较小数的结果。只输出最终数字，不要解释、Markdown或其他文字。"
+          # 样本 1 期望最终答案 / Sample 1 expected final answer
+          expected_answer: "114"
+        - id: crt_423  # 样本 2 唯一键 / Sample 2 unique key
+          # 样本显示标签 / Sample display label
+          label: "样本2/423"
+          # 样本 2 题目提示词（中国剩余定理推理） / Sample 2 prompt text (Chinese Remainder Theorem)
+          prompt: "求最小正整数：除7余3，除11余5，除13余7。只输出最终数字，不要解释、Markdown或其他文字。"
+          # 样本 2 期望最终答案 / Sample 2 expected final answer
+          expected_answer: "423"
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 默认期望最终答案（仅当 samples 未提供时兜底） / Default expected answer fallback when samples is omitted
+        expected_answer: "114"
+        # 匹配模式：exact | number / Answer match mode
+        match_mode: exact
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+        # reasoning_content 检查模式（默认 info） / reasoning_content check mode
+        reasoning_check_mode: info
+
+    # 节点 2：流式与非流式最终答案完整性 / Node 2: Streaming & non-streaming final answer
+    streaming_final_answer:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "最终答案完整性（流式 / 非流式各 3 次）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "逐条独立校验 1081，不以末次成功覆盖前次失败"
+      # 节点图标 / Node icon
+      icon: "🌊"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 每种传输模式的独立采样次数 / Samples per transport mode
+      repeats_per_mode: 3
+      # 测试算术提示词 / Arithmetic prompt
+      prompt: "计算23*47，仅输出结果整数，不要解释、Markdown或其他文字。"
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 期望答案 / Expected answer
+        expected_answer: "1081"
+        # 匹配模式：exact | number / Match mode
+        match_mode: exact
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+
+    # 节点 3：JSON Mode / Node 3: JSON Mode
+    json_mode:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "JSON Mode（json_object）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "校验合法 JSON 对象及必填字段"
+      # 节点图标 / Node icon
+      icon: "🧾"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+        # 必填 JSON 字段列表 / Required JSON fields
+        required_fields: ["title", "author", "summary"]
+        # 是否要求正常结束 / Require finish_reason=stop
+        require_normal_stop: true
+
+    # 节点 4：订单结构化提取（json_schema strict） / Node 4: Strict Order Structured Output
+    structured_output:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "订单结构化提取（json_schema strict 流式/非流式）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "覆盖 null/boolean/引号转义、严格 Schema 与精确值"
+      # 节点图标 / Node icon
+      icon: "📐"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 8192
+      # 覆盖传输模式 / Transport modes
+      modes: ["nonstream", "stream"]
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+        # 是否校验精确 JSON 值 / Verify exact JSON values
+        verify_exact_value: true
+        # 非严格模式下是否兼容中英文弯引号形态差异（strict_mode=true 时强制精确半角引号） / Normalize curly CJK quotes in non-strict mode
+        normalize_cjk_quotes: true
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+
+    # 节点 5：Partial Mode 前缀续写 / Node 5: Partial Mode Prefix Continuation
+    partial_mode:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "Partial Mode 前缀续写（双用例 · 含关闭思考校验）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "无提示词暗示的前缀续写（答案：→7 / BEGIN:→OK）+ 关闭思考强校验"
+      # 节点图标 / Node icon
+      icon: "✂️"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 8192
+      # 是否启用第二个文本前缀续写用例 / Enable second text prefix continuation case
+      enable_prefix_contract_case: true
+      # 用例 1 提示词（严禁写入「续写前缀/不要重复前缀」暗示，避免通道丢弃 partial 时仍假通过） / Case 1 user prompt (no continuation hints to prevent false PASS when partial is dropped)
+      case1_prompt: "计算3+4，请只输出：答案：7"
+      # 用例 2 提示词（对齐官方/客户无提示前缀契约样本，严禁写入「不要重复前缀」提示） / Case 2 user prompt (clean full-target prompt without prefix-skipping hints)
+      case2_prompt: "请只输出BEGIN:OK。"
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+        # 用例 1 预填前缀 / Case 1 prefilled prefix
+        case1_prefix: "答案："
+        # 用例 1 拼接后期望完整正文 / Case 1 expected full text
+        case1_expected_full: "答案：7"
+        # 用例 2 预填文本前缀 / Case 2 prefilled text prefix
+        case2_prefix: "BEGIN:"
+        # 用例 2 拼接后期望完整正文（通道若忽略 partial 会输出 BEGIN:OK 导致拼接为 BEGIN:BEGIN:OK 判 FAIL） / Case 2 expected full text
+        case2_expected_full: "BEGIN:OK"
+        # 续写匹配口径：semantic（严禁重复前缀+命中目标答案且简洁，适配固定 temp=1.0）| exact（逐字符精确相等；strict_mode=true 自动升级 exact） / Continuation match mode: semantic | exact
+        match_mode: semantic
+        # semantic 模式下续写正文允许的最大字符数 / Max allowed continuation length in chars under semantic mode
+        max_continuation_chars: 40
+        # 是否校验 Partial Mode 下思考已关闭（官方 partial=true 会自动关闭思考：reasoning_content 为空且 reasoning_tokens 为 0 或不存在） / Verify thinking is disabled under Partial Mode (empty reasoning_content and reasoning_tokens is 0 or absent)
+        require_thinking_disabled: true
+        # 关闭思考校验判定模式：enforce（强校验，存在思考内容或 reasoning_tokens>0 判 FAIL）| warn | info | off / Judgment mode for closed-thinking check: enforce | warn | info | off
+        thinking_disabled_mode: enforce
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+
+    # 节点 6：tool_choice 控制与指定函数反向边界 / Node 6: tool_choice Control & Specified Negative
+    tool_choice:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "tool_choice 控制（required / none / 指定函数负向）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "required 必调、none 禁调、specified 与思考冲突 400"
+      # 节点图标 / Node icon
+      icon: "🛠️"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 正向用例期望 HTTP 状态码 / Positive case expected HTTP status
+        expected_http_status: 200
+        # specified 与思考模式冲突期望 HTTP 状态码 / Expected HTTP status for specified conflict
+        specified_conflict_expected_status: 400
+        # specified 冲突判定模式：enforce | warn | info | off / Conflict judgment mode
+        specified_conflict_mode: enforce
+        # 无参数定位的 400 判定：nc | pass | fail / Unlocated 400 verdict
+        unlocated_rejection_verdict: nc
+
+    # 节点 7：工具结果回传闭环 / Node 7: Tool-Calling Passback Loop
+    tool_loop:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "工具闭环与精确参数（流式 + 非流式）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "单次精确 Schema 工具调用 + 完整 assistant/call_id 回传校验 24"
+      # 节点图标 / Node icon
+      icon: "🔁"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 传输模式列表 / Transport modes
+      modes: ["stream", "nonstream"]
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 要求工具调用次数 / Expected exact tool call count
+        expected_call_count: 1
+        # 期望最终输出数字 / Expected final output number
+        expected_final_answer: "24"
+        # 匹配模式：exact | number / Match mode
+        match_mode: exact
+
+    # 节点 8：动态注入工具（合并去重） / Node 8: Dynamic Tool Loading (deduplicated)
+    dynamic_tools:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "动态注入工具 system.tools（required + auto + low 对照 + 缺省对照）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "4 步覆盖：流式 required/auto + 非流式 low required + 缺省 tool_choice 非流式 low 对照"
+      # 节点图标 / Node icon
+      icon: "🧩"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 是否启用非流式 low 档位 required 对照步骤 / Include non-stream low-effort required control step
+      include_low_nonstream_control: true
+      # 是否启用缺省 tool_choice（不传该字段）+ 非流式 + reasoning_effort=low 对照步骤 / Include omitted tool_choice non-stream low control step
+      include_low_nonstream_default_control: true
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 期望工具名称 / Expected tool name
+        expected_tool_name: "Calculator"
+        # auto / 缺省路径直接作答时的期望答案 / Expected answer when answering directly in auto/default mode
+        auto_direct_answer: "1081"
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+
+    # 节点 9：固定采样参数反向边界 / Node 9: Fixed Sampling Parameter Negative Bounds
+    fixed_params_negative:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "固定采样参数反向边界（5 项）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "temperature/top_p/n/presence/frequency_penalty 越界 400 校验"
+      # 节点图标 / Node icon
+      icon: "🌡️"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 64
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 判定模式：enforce | warn | info | off / Judgment mode
+        mode: enforce
+        # 期望 HTTP 状态码 / Expected HTTP rejection status
+        expected_http_status: 400
+        # 是否要求错误文案声明官方允许值 / Require allowed value in rejection message
+        require_allowed_value_in_error: true
+        # 五项固定采样参数探针 / Five fixed sampling parameter probes
+        probes:
+          - key: neg_temperature        # 温度探针键 / Temperature probe key
+            parameter: temperature      # 参数名 / Parameter name
+            probe_value: 0.7            # 越界值 / Out-of-contract value
+            allowed: "1"                # 允许值 / Allowed fixed value
+          - key: neg_top_p              # top_p 探针键 / top_p probe key
+            parameter: top_p            # 参数名 / Parameter name
+            probe_value: 0.5            # 越界值 / Out-of-contract value
+            allowed: "0.95"             # 允许值 / Allowed fixed value
+          - key: neg_n                  # n 探针键 / n probe key
+            parameter: n                # 参数名 / Parameter name
+            probe_value: 2              # 越界值 / Out-of-contract value
+            allowed: "1"                # 允许值 / Allowed fixed value
+          - key: neg_presence_penalty   # presence_penalty 探针键 / presence_penalty probe key
+            parameter: presence_penalty # 参数名 / Parameter name
+            probe_value: 0.5            # 越界值 / Out-of-contract value
+            allowed: "0"                # 允许值 / Allowed fixed value
+          - key: neg_frequency_penalty  # frequency_penalty 探针键 / frequency_penalty probe key
+            parameter: frequency_penalty # 参数名 / Parameter name
+            probe_value: 0.5            # 越界值 / Out-of-contract value
+            allowed: "0"                # 允许值 / Allowed fixed value
+
+    # 节点 10：多轮 reasoning_content 完整回传与丢弃观察 / Node 10: Multi-turn Reasoning Passback & Drop
+    multiturn_reasoning:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "多轮 reasoning_content 完整回传与丢弃观察"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "原样回传校验 63→36 + 丢弃 reasoning 兼容观察"
+      # 节点图标 / Node icon
+      icon: "🔄"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 是否附带丢弃 reasoning 观察步骤 / Include drop-reasoning observation step
+      include_drop_observation: true
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 第 1 轮期望数字 / Turn 1 expected number
+        turn1_expected_number: "63"
+        # 第 2 轮期望数字 / Turn 2 expected number
+        turn2_expected_number: "36"
+        # 丢弃观察模式：info | off / Drop observation mode
+        drop_observation_mode: info
+
+    # 节点 11：K3.1 多轮订单状态更新 / Node 11: K3.1 Multi-turn Order State Update
+    multiturn_order_state:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "多轮订单状态更新与 JSON 精确值"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "首轮记住 A-102/100 → 次轮完整回传并更新输出 JSON 108"
+      # 节点图标 / Node icon
+      icon: "📦"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 4096
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 第 1 轮期望确认文本 / Turn 1 expected confirmation text
+        turn1_expected_text: "OK"
+        # 第 2 轮期望精确 JSON 对象 / Turn 2 expected exact JSON object
+        turn2_expected_json:
+          # 期望订单编号 / Expected order ID
+          order_id: "A-102"
+          # 期望更新后金额 / Expected updated amount
+          amount: 108
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+
+    # 节点 12：stop 停止词遵循 / Node 12: Stop Sequence Adherence
+    stop_sequence:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "stop 停止词遵循"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "采用不出现在提示词中的数字停止词 1007，避免思考阶段复述提前截断"
+      # 节点图标 / Node icon
+      icon: "🛑"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 单步最大输出 Token / Max completion tokens per step
+      max_completion_tokens: 1024
+      # 思考强度（low 减少思考阶段冗长复述） / Reasoning effort (low reduces prompt echoing in thinking)
+      reasoning_effort: low
+      # 测试提示词（故意不出现停止词 1007，避免思考阶段命中提前截断） / Prompt text (omits stop token 1007 to avoid thinking-phase hit)
+      prompt: "请从 1001 开始，依次逐个加 1 连续输出 15 个整数，用英文逗号分隔，直接输出不要复述题目或解释。"
+      # 停止词列表 / Stop word list
+      stop_words: ["1007"]
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 正文不得包含的停止词（仅在无正文提前截断时检查思考内容） / Forbidden stop word in content (or reasoning if stopped early)
+        forbidden_text: "1007"
+        # 期望结束原因 / Expected finish_reason
+        expected_finish_reason: "stop"
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+
+    # 节点 13：极小输出预算截断回归 / Node 13: Small Output Budget Truncation Regression
+    regression_budget_truncation:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "极小输出预算截断回归（1 / 5 / 32）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "验证极小 max_tokens 精确触发 finish_reason=length"
+      # 节点图标 / Node icon
+      icon: "🧪"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 截断探测的极小 max_tokens 列表 / Small max_tokens probe budgets
+      budgets: [1, 5, 32]
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 期望截断结束原因 / Expected truncation finish_reason
+        expected_finish_reason: "length"
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+
+    # 节点 14：不支持 thinking 字段多场景兼容观察 / Node 14: Unsupported thinking Field Multi-scenario Observation
+    thinking_field_compat:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "不支持 thinking 字段多场景兼容观察（含入口正例）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "基础正例 + 多场景 thinking=disabled 兼容观察（仅 INFO）"
+      # 节点图标 / Node icon
+      icon: "🔍"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: null
+      # 正例最大输出 Token / Max completion tokens for baseline control
+      control_max_completion_tokens: 8192
+      # 观察探针最大输出 Token / Max tokens for compatibility probes
+      probe_max_tokens: 2048
+      # 是否启用非法值 thinking:{type:foo} 观察探针 / Enable invalid thinking:{type:foo} probe
+      enable_invalid_value_probe: false
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 观察探针模式：info | off / Probe mode
+        observation_mode: info
+        # 基础正例期望正文 / Baseline control expected content
+        control_expected_content: "OK"
+
+    # 节点 15：MoonViT-V2 原生多模态理解 / Node 15: MoonViT-V2 Native Multimodal Understanding
+    multimodal_vision_video:
+      # 是否启用本节点 / Enable this node
+      enabled: true
+      # 节点标题 / Node display title
+      title: "原生多模态理解（单图 OCR / 多图对比 / 视频六维总结）"
+      # 菜单简要提示 / Concise menu hint
+      summary_hint: "离线 Base64 单图、双图对比与 15s MP4 视频理解"
+      # 节点图标 / Node icon
+      icon: "🎬"
+      # 节点超时秒数 / Per-node timeout override
+      timeout_s: 600
+      # 图像步骤最大输出 Token / Max completion tokens for image steps
+      image_max_completion_tokens: 2048
+      # 视频步骤最大输出 Token / Max completion tokens for video step
+      video_max_completion_tokens: 2048
+      # 是否启用单图 OCR 与计数步骤 / Enable single-image OCR & counting step
+      enable_single_image: true
+      # 是否启用多图价格对比步骤 / Enable multi-image comparison step
+      enable_multi_image: true
+      # 是否启用视频理解步骤 / Enable video understanding step
+      enable_video: true
+      # 判定规则与判定值 / Judgment rules & thresholds
+      rules:
+        # 期望 HTTP 状态码 / Expected HTTP status code
+        expected_http_status: 200
+        # 单图步骤必须同时命中的关键内容 / Required tokens for single-image OCR & counting
+        single_image_required_tokens: ["7394", "3"]
+        # 多图步骤必须同时命中的关键内容 / Required tokens for multi-image comparison
+        multi_image_required_tokens: ["120", "350", "B"]
+        # 视频步骤视觉关键元素（命中任一即通过） / Video visual keywords (any match passes)
+        video_any_keywords: ["火车", "纸板", "城市", "灯光"]
+        # 判定模式：enforce | info | off / Judgment mode
+        mode: enforce
+
